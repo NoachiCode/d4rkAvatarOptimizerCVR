@@ -1,6 +1,29 @@
+## v3.12.0
+### Features
+* Several upgrades to the shader optimizer:
+  * Add option for shaders to explicitly mark themselves as incompatible by adding the comment `//d4rkAO:incompatible_shader`. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/159)
+  * Add option for shaders to mark properties as required constant by adding the comment `//d4rkAO:require_constant(_PropertyName)`.
+  * Add support for `isAnimated` && `isNotAnimated` ifex conditions. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/161)
+  * Inline replace constant values in shader code when using any `//ifex` or `//d4rkAO:require_constant(_PropertyName)` comments.
+  * Add define of `OPTIMIZER_ENABLED` to generated shaders if they declare any required constant properties.
+
+### Bug Fixes
+* Fix material instancing flag not being preserved when creating optimized materials. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/162)
+* Fix multi condition toggles not working properly when using `Optimize FX Layer`.
+  * This was a regression bug from v3.11.0 when adding more toggle support.
+* Fix mesh baking sometimes altering the looks of meshes when pose didn't match model bind pose. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/158)
+  * This comes at the cost of not re-parenting non moving bones to the first moving parent when using `Delete Unused GameObjects`.
+
 ## v3.11.0
 ### Features
 * Add button to select group of materials that will get merged from the merge preview.
+* Add support for toggles using any state transitions instead of state transitions.
+
+### Bug Fixes
+* Fix absolute Assets & Packages paths in shader include files not being able to be referenced from the other root folder.
+* Fix trail renderers not getting counted in the pre optimization material count.
+* Explicitly mark `VRChat/Mobile/Toon Standard` shaders as unsupported. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/155)
+* Fix `FindUselessFXLayers()` not checking if the binding type is a base type of the existing component types. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/156)
 
 ## v3.10.2
 ### Bug Fixes
@@ -33,7 +56,7 @@
 * Refactored the settings GUI to use GUI scopes.
 
 ### Bug Fixes
-* Fixed modular avatar and VRCFury warning to still use the old name of the `Apply on Upload` option.
+* Fix modular avatar and VRCFury warning to still use the old name of the `Apply on Upload` option.
 * Fix geometry shader input parameter semantic not getting copied.
 * Fix GameObject toggle animations not getting deleted from the GO that had stuff merged into it but had itself no children or components on it when shader toggles got enabled. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/145)
 * Fix deletion of meta pass when its the only pass in the shader. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/146)
