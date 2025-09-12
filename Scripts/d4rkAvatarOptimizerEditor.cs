@@ -1,21 +1,19 @@
 #if UNITY_EDITOR
 using System.Collections.Generic;
 using System.Linq;
-using System.Reflection;
+using ABI.CCK.Components;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEditor;
-using UnityEditor.Animations;
 using d4rkpl4y3r.AvatarOptimizer;
 using d4rkpl4y3r.AvatarOptimizer.Util;
 using d4rkpl4y3r.AvatarOptimizer.Extensions;
-using VRC.SDK3.Avatars.Components;
-using VRC.Dynamics;
-using VRC.SDKBase.Validation.Performance;
-
 using Type = System.Type;
 using MaterialSlot = d4rkAvatarOptimizer.MaterialSlot;
-using Settings = d4rkAvatarOptimizer.Settings;
+
+// This comment is needed so that I am not blinded by the Christmas tree of warnings in Rider
+// ReSharper disable All
+// Rider disable all inspections
 
 [CustomEditor(typeof(d4rkAvatarOptimizer))]
 public class d4rkAvatarOptimizerEditor : Editor
@@ -44,7 +42,6 @@ public class d4rkAvatarOptimizerEditor : Editor
         float currentViewWidth = GUILayoutUtility.GetLastRect().width + 23;
 
         var path = AssetDatabase.GetAssetPath(MonoScript.FromScriptableObject(this));
-        var packageInfo = UnityEditor.PackageManager.PackageInfo.FindForAssetPath(path);
         EditorGUILayout.Space();
 
         Rect settingsRect = new Rect();
@@ -53,7 +50,7 @@ public class d4rkAvatarOptimizerEditor : Editor
         {
             EditorGUILayout.LabelField($"<size=20>d4rk{(currentViewWidth > 350 ? "pl4y3r's" : "")} Avatar Optimizer</size>", new GUIStyle(EditorStyles.label) { richText = true, alignment = TextAnchor.LowerCenter });
             settingsRect = GUILayoutUtility.GetLastRect();
-            EditorGUILayout.LabelField($"v{packageInfo.version}", EditorStyles.centeredGreyMiniLabel);
+            EditorGUILayout.LabelField($"v.3.10.2", EditorStyles.centeredGreyMiniLabel);
         }
 
         settingsRect.width = 24;
@@ -124,12 +121,12 @@ public class d4rkAvatarOptimizerEditor : Editor
         {
             ToggleOptimizerProperty(nameof(optimizer.CombineApproximateMotionTimeAnimations));
         }
-        ToggleOptimizerProperty(nameof(optimizer.DisablePhysBonesWhenUnused));
+        // ToggleOptimizerProperty(nameof(optimizer.DisablePhysBonesWhenUnused));
         ToggleOptimizerProperty(nameof(optimizer.MergeSameRatioBlendShapes));
         ToggleOptimizerProperty(nameof(optimizer.MMDCompatibility));
         ToggleOptimizerProperty(nameof(optimizer.DeleteUnusedComponents));
         ToggleOptimizerProperty(nameof(optimizer.DeleteUnusedGameObjects));
-        ToggleOptimizerProperty(nameof(optimizer.UseRingFingerAsFootCollider));
+        //ToggleOptimizerProperty(nameof(optimizer.UseRingFingerAsFootCollider));
 
         if (optimizer.ExcludeTransforms == null)
             optimizer.ExcludeTransforms = new List<Transform>();
@@ -153,7 +150,6 @@ public class d4rkAvatarOptimizerEditor : Editor
             Profiler.enabled = optimizer.ProfileTimeUsed;
             Profiler.Reset();
             Profiler.StartSection("Assign New Avatar ID");
-            AssignNewAvatarIDIfEmpty();
             Profiler.StartNextSection("Instantiate(optimizer.gameObject)");
             var copy = Instantiate(optimizer.gameObject);
             Profiler.StartNextSection("Move Copy to Scene");
@@ -274,6 +270,9 @@ public class d4rkAvatarOptimizerEditor : Editor
 
         if (optimizer.OptimizeFXLayer && optimizer.GetFXLayer() != null)
         {
+            var infoicon = EditorGUIUtility.IconContent("console.infoicon").image as Texture2D;
+            var erroricon = EditorGUIUtility.IconContent("console.erroricon").image as Texture2D;
+            
             if (Foldout("Show FX Layer Merge Result", ref optimizer.ShowFXLayerMergeResults))
             {
                 Profiler.StartSection("Show FX Layer Merge Errors");
@@ -285,17 +284,17 @@ public class d4rkAvatarOptimizerEditor : Editor
                 var nonErrors = new HashSet<string>() {"toggle", "motion time", "useless", "blend tree", "multi toggle"};
                 for (int i = 0; i < errorMessages.Count; i++)
                 {
-                    var perfRating = PerformanceRating.VeryPoor;
-                    if (errorMessages[i].Count == 1 && (errorMessages[i][0] == "toggle" || errorMessages[i][0] == "multi toggle" || errorMessages[i][0] == "blend tree"))
-                        perfRating = PerformanceRating.Good;
-                    else if (errorMessages[i].Count == 1 && errorMessages[i][0] == "motion time")
-                        perfRating = PerformanceRating.Medium;
-                    if (uselessLayers.Contains(i))
-                        perfRating = PerformanceRating.Excellent;
-
                     using (new EditorGUILayout.HorizontalScope())
                     {
-                        EditorGUILayout.LabelField(new GUIContent(GetPerformanceIconForRating(perfRating)), GUILayout.Width(20));
+                        if (errorMessages[i].Count == 1 && (errorMessages[i][0] == "toggle" || errorMessages[i][0] == "multi toggle" || errorMessages[i][0] == "blend tree" || errorMessages[i][0] == "motion time"))
+                        {
+                            EditorGUILayout.LabelField(new GUIContent(infoicon), GUILayout.Width(20));
+                        }
+                        else if (!uselessLayers.Contains(i))
+                        {
+                            EditorGUILayout.LabelField(new GUIContent(erroricon), GUILayout.Width(20));
+                        }
+
                         EditorGUILayout.LabelField(new GUIContent($"{i}{fxLayerLayers[i].name}", string.Join("\n", errorMessages[i])));
                     }
                     if (optimizer.ShowFXLayerMergeErrors)
@@ -491,20 +490,20 @@ public class d4rkAvatarOptimizerEditor : Editor
                 }
                 Profiler.EndSection();
             }
-            if (Foldout("Phys Bone Dependencies", ref optimizer.DebugShowPhysBoneDependencies))
-            {
-                Profiler.StartSection("Phys Bone Dependencies");
-                foreach (var pair in optimizer.FindAllPhysBoneDependencies())
-                {
-                    if (pair.Key.gameObject.CompareTag("EditorOnly"))
-                        continue;
-                    EditorGUILayout.ObjectField(pair.Key, typeof(VRCPhysBoneBase), true);
-                    using (new EditorGUI.IndentLevelScope())
-                    {
-                        DrawDebugList(pair.Value.ToArray());
-                    }
-                }
-            }
+            // if (Foldout("Phys Bone Dependencies", ref optimizer.DebugShowPhysBoneDependencies))
+            // {
+            //     Profiler.StartSection("Phys Bone Dependencies");
+            //     foreach (var pair in optimizer.FindAllPhysBoneDependencies())
+            //     {
+            //         if (pair.Key.gameObject.CompareTag("EditorOnly"))
+            //             continue;
+            //         EditorGUILayout.ObjectField(pair.Key, typeof(VRCPhysBoneBase), true);
+            //         using (new EditorGUI.IndentLevelScope())
+            //         {
+            //             DrawDebugList(pair.Value.ToArray());
+            //         }
+            //     }
+            // }
             if (Foldout("Unused Components", ref optimizer.DebugShowUnusedComponents))
             {
                 Profiler.StartSection("Unused Components");
@@ -575,82 +574,62 @@ public class d4rkAvatarOptimizerEditor : Editor
 
     private bool Validate()
     {
-        var avDescriptor = optimizer.GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = optimizer.GetComponent<CVRAvatar>();
 
         if (avDescriptor == null)
         {
-            EditorGUILayout.HelpBox("No VRCAvatarDescriptor found on the root object.", MessageType.Error);
+            EditorGUILayout.HelpBox("No CVRAvatar found on the root object.", MessageType.Error);
             return false;
         }
 
-        var isHumanoid = optimizer.IsHumanoid();
-        if (avDescriptor.baseAnimationLayers == null || avDescriptor.baseAnimationLayers.Length != (isHumanoid ? 5 : 3))
-        {
-            if (isHumanoid)
-            {
-                EditorGUILayout.HelpBox("Humanoid rig but playable base layer count in the avatar descriptor is not 5.\n" +
-                    "Try to reimport the avatar fbx.", MessageType.Error);
-            }
-            else
-            {
-                EditorGUILayout.HelpBox("Generic rig but playable base layer count in the avatar descriptor is not 3.\n" +
-                    "Try to reimport the avatar fbx.", MessageType.Error);
-            }
-            return false;
-        }
 
         if (optimizer.name.EndsWith("(OptimizedCopy)"))
         {
             EditorGUILayout.HelpBox("Put the optimizer on the original avatar, not the optimized copy.", MessageType.Error);
             return false;
         }
-
-        #if !HAS_IEDITOR_ONLY
-        EditorGUILayout.HelpBox("Your VRChat Avatar SDK is outdated.\n" +
-            "The version you are using does not support the \"Optimize on Upload\" feature.\n" +
-            "Please update your SDK to the latest version.", MessageType.Error);
-        #endif
-
-        if (optimizer.UseRingFingerAsFootCollider)
+        
+        if (avDescriptor.visemeMode == ABI.CCK.Components.CVRAvatar.CVRAvatarVisemeMode.Visemes
+            && avDescriptor.bodyMesh != null)
         {
-            if (avDescriptor.collider_footL.transform == null || avDescriptor.collider_footR.transform == null
-                || !avDescriptor.collider_footL.transform.IsDescendantOf(avDescriptor.transform)
-                || !avDescriptor.collider_footR.transform.IsDescendantOf(avDescriptor.transform))
-            {
-                EditorGUILayout.HelpBox(
-                    "Foot collider transform not set to this avatar.\n" +
-                    "Open the collider foldout in the VRC Avatar Descriptor.", MessageType.Error);
-            }
-        }
-
-        if (avDescriptor.lipSync == VRC.SDKBase.VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShape
-            && avDescriptor.VisemeSkinnedMesh != null)
-        {
-            var meshRenderer = avDescriptor.VisemeSkinnedMesh;
+            var meshRenderer = avDescriptor.bodyMesh;
             if (optimizer.GetComponentsInChildren<SkinnedMeshRenderer>(true).All(r => r != meshRenderer))
             {
                 EditorGUILayout.HelpBox("Viseme SkinnedMeshRenderer is not a child of the avatar root.", MessageType.Error);
             }
         }
-
-        if (avDescriptor.customEyeLookSettings.eyelidType == VRCAvatarDescriptor.EyelidType.Blendshapes
-            && avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh != null)
+        if (avDescriptor.eyeMovementInfo.type == ABI.CCK.Components.CVRAvatar.CVRAvatarEyeLookMode.Blendshape)
         {
-            var meshRenderer = avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh;
+            foreach (var eye in avDescriptor.eyeMovementInfo.eyes)
+            {
+                if (eye == null
+                    || eye.eyeSkinnedMeshRenderer == null)
+                    continue;
+                var meshRenderer = eye.eyeSkinnedMeshRenderer;
+                if (optimizer.GetComponentsInChildren<SkinnedMeshRenderer>(true).All(r => r != meshRenderer))
+                {
+                    EditorGUILayout.HelpBox("Eye SkinnedMeshRenderer is not a child of the avatar root.", MessageType.Error);
+                }
+            }
+        }
+        
+        if (avDescriptor.useBlinkBlendshapes && avDescriptor.bodyMesh != null)
+        {
+            var meshRenderer = avDescriptor.bodyMesh;
             if (optimizer.GetComponentsInChildren<SkinnedMeshRenderer>(true).All(r => r != meshRenderer))
             {
-                EditorGUILayout.HelpBox("Eyelid SkinnedMeshRenderer is not a child of the avatar root.", MessageType.Error);
+                EditorGUILayout.HelpBox("Blink SkinnedMeshRenderer is not a child of the avatar root.", MessageType.Error);
             }
         }
 
-        if (Object.FindObjectsOfType<VRCAvatarDescriptor>().Any(av => av != null && av.name.EndsWith("(OptimizedCopy)")))
+        if (Object.FindObjectsOfType<CVRAvatar>().Any(av => av != null && av.name.EndsWith("(OptimizedCopy)")))
         {
             EditorGUILayout.HelpBox(
                 "Optimized copy of some avatar is present in the scene.\n" +
                 "Its assets will be deleted when creating a new optimized copy.", MessageType.Error);
         }
 
-        if (Object.FindObjectsOfType<VRCAvatarDescriptor>().Any(av => av != null && av.name.EndsWith("(BrokenCopy)")))
+        if (Object.FindObjectsOfType<CVRAvatar>().Any(av => av != null && av.name.EndsWith("(BrokenCopy)")))
         {
             EditorGUILayout.HelpBox(
                 "Seems like the last optimization attempt failed.\n" +
@@ -790,15 +769,6 @@ public class d4rkAvatarOptimizerEditor : Editor
             .Where(r => r.GetSharedMesh() != null)
             .Any(r => r.sharedMaterials.Length > r.GetSharedMesh().subMeshCount);
 
-        if (hasExtraMaterialSlots)
-        {
-            EditorGUILayout.HelpBox(
-                "Some renderers have more material slots than sub meshes.\n" + 
-                "Those extra materials & polys are not counted by VRChats performance system. " + 
-                "After optimizing those extra slots and polys will get baked as real ones.\n" + 
-                "You should expect your poly count to increase, this is working as intended!", MessageType.Info);
-        }
-
         var furyType = Type.GetType("VF.Model.VRCFury, VRCFury");
         if (furyType != null && optimizer.GetComponentsInChildren(furyType, true).Any())
         {
@@ -823,22 +793,7 @@ public class d4rkAvatarOptimizerEditor : Editor
 
         return true;
     }
-
-    private static void AssignNewAvatarIDIfEmpty()
-    {
-        var avDescriptor = optimizer.GetComponent<VRCAvatarDescriptor>();
-        if (avDescriptor == null)
-            return;
-        var pm = optimizer.GetComponent<VRC.Core.PipelineManager>();
-        if (pm == null)
-        {
-            pm = optimizer.gameObject.AddComponent<VRC.Core.PipelineManager>();
-        }
-        if (!string.IsNullOrEmpty(pm.blueprintId))
-            return;
-        pm.AssignId();
-    }
-
+    
     private d4rkAvatarOptimizer lastSelected = null;
     private List<List<List<MaterialSlot>>> mergedMaterialPreviewCache = null;
     private Transform[] unmovingBonesCache = null;
@@ -1367,52 +1322,7 @@ public class d4rkAvatarOptimizerEditor : Editor
             serializedObject.ApplyModifiedProperties();
         }
     }
-
-    static Texture _perfIcon_Excellent;
-    static Texture _perfIcon_Good;
-    static Texture _perfIcon_Medium;
-    static Texture _perfIcon_Poor;
-    static Texture _perfIcon_VeryPoor;
-
-    private Texture GetPerformanceIconForRating(PerformanceRating value)
-    {
-        if (_perfIcon_Excellent == null)
-            _perfIcon_Excellent = Resources.Load<Texture>("PerformanceIcons/Perf_Great_32");
-        if (_perfIcon_Good == null)
-            _perfIcon_Good = Resources.Load<Texture>("PerformanceIcons/Perf_Good_32");
-        if (_perfIcon_Medium == null)
-            _perfIcon_Medium = Resources.Load<Texture>("PerformanceIcons/Perf_Medium_32");
-        if (_perfIcon_Poor == null)
-            _perfIcon_Poor = Resources.Load<Texture>("PerformanceIcons/Perf_Poor_32");
-        if (_perfIcon_VeryPoor == null)
-            _perfIcon_VeryPoor = Resources.Load<Texture>("PerformanceIcons/Perf_Horrible_32");
-
-        switch (value)
-        {
-            case PerformanceRating.Excellent:
-                return _perfIcon_Excellent;
-            case PerformanceRating.Good:
-                return _perfIcon_Good;
-            case PerformanceRating.Medium:
-                return _perfIcon_Medium;
-            case PerformanceRating.Poor:
-                return _perfIcon_Poor;
-            default:
-                return _perfIcon_VeryPoor;
-        }
-    }
-
-    PerformanceRating GetPerfRank(int count, int[] perfLevels)
-    {
-        int level = 0;
-        while(level < perfLevels.Length && count > perfLevels[level])
-        {
-            level++;
-        }
-        level++;
-        return (PerformanceRating)level;
-    }
-
+    
     enum PerformanceCategory
     {
         SkinnedMeshCount,
@@ -1441,21 +1351,14 @@ public class d4rkAvatarOptimizerEditor : Editor
 
     private void PerfRankChangeLabel(string label, int oldValue, int newValue, PerformanceCategory category)
     {
-        var oldRating = PerformanceRating.VeryPoor;
-        var newRating = PerformanceRating.VeryPoor;
+
         var perfLevels = d4rkAvatarOptimizer.HasCustomShaderSupport ? _perfLevelsWindows : _perfLevelsAndroid;
-        if (perfLevels.ContainsKey(category))
-        {
-            oldRating = GetPerfRank(oldValue, perfLevels[category]);
-            newRating = GetPerfRank(newValue, perfLevels[category]);
-        }
+
 
         using (new EditorGUILayout.HorizontalScope())
         {
-            EditorGUILayout.LabelField(new GUIContent(GetPerformanceIconForRating(oldRating)), GUILayout.Width(20));
             EditorGUILayout.LabelField($"{oldValue}", GUILayout.Width(25));
             EditorGUILayout.LabelField($"->", GUILayout.Width(20));
-            EditorGUILayout.LabelField(new GUIContent(GetPerformanceIconForRating(newRating)), GUILayout.Width(20));
             EditorGUILayout.LabelField($"{newValue}", GUILayout.Width(25));
             EditorGUILayout.LabelField(label);
         }

@@ -1,39 +1,37 @@
 ﻿using UnityEngine;
 using System.Collections.Generic;
 using System.Linq;
-using VRC.SDK3.Dynamics.Contact.Components;
-using VRC.SDK3.Dynamics.PhysBone.Components;
+using System.Reflection;
 using System.Text.RegularExpressions;
+using CVR.CCKEditor.ContentBuilder;
 using Array = System.Array;
 
 #if UNITY_EDITOR
 using System.Threading;
 using System.Threading.Tasks;
 using System.Globalization;
+using ABI.CCK.Components;
 using UnityEngine.Rendering;
-using UnityEngine.Animations;
 using UnityEditor;
 using UnityEditor.Animations;
 using d4rkpl4y3r.AvatarOptimizer;
 using d4rkpl4y3r.AvatarOptimizer.Util;
 using d4rkpl4y3r.AvatarOptimizer.Extensions;
-using VRC.Dynamics;
-using VRC.SDK3.Avatars.Components;
-
 using Math = System.Math;
 using Type = System.Type;
 using Path = System.IO.Path;
 using AnimationPath = System.ValueTuple<string, string, System.Type>;
-using BlendableLayer = VRC.SDKBase.VRC_AnimatorLayerControl.BlendableLayer;
 #endif
 
+// This comment is needed so that I am not blinded by the Christmas tree of warnings in Rider
+// ReSharper disable All
+// Rider disable all inspections
+
 [HelpURL("https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/blob/main/README.md")]
-public class d4rkAvatarOptimizer : MonoBehaviour
-#if HAS_IEDITOR_ONLY
-, VRC.SDKBase.IEditorOnly
-#endif
+public class d4rkAvatarOptimizer : MonoBehaviour, ICCKEditorOnly
 {
     #region Settings
+
     [System.Serializable]
     public class Settings
     {
@@ -49,13 +47,17 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         public bool MergeSameDimensionTextures = false;
         public bool MergeMainTex = false;
         public bool OptimizeFXLayer = true;
+
         public bool CombineApproximateMotionTimeAnimations = false;
-        public bool DisablePhysBonesWhenUnused = true;
+
+        // public bool DisablePhysBonesWhenUnused = true;
         public bool MergeSameRatioBlendShapes = true;
         public bool MMDCompatibility = true;
         public bool DeleteUnusedComponents = true;
+
         public int DeleteUnusedGameObjects = 0;
-        public bool UseRingFingerAsFootCollider = false;
+
+        // public bool UseRingFingerAsFootCollider = false;
         public bool ProfileTimeUsed = false;
     }
 
@@ -66,7 +68,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     public bool ShowMeshAndMaterialMergePreview = true;
     public bool ShowFXLayerMergeResults = true;
     private bool _ShowFXLayerMergeErrors = false;
-    public bool ShowFXLayerMergeErrors { get { return _ShowFXLayerMergeErrors; } set { _ShowFXLayerMergeErrors = value; } }
+
+    public bool ShowFXLayerMergeErrors
+    {
+        get { return _ShowFXLayerMergeErrors; }
+        set { _ShowFXLayerMergeErrors = value; }
+    }
+
     public bool ShowDebugInfo = false;
     public bool DebugShowUnparsableMaterials = true;
     public bool DebugShowUnmergableMaterials = true;
@@ -86,21 +94,25 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     public bool DebugShowAnimatedMaterialPropertyPaths = true;
     public bool DebugShowGameObjectsWithToggle = true;
     public bool DebugShowUnmovingBones = false;
+
     #endregion
 
     public struct MaterialSlot
     {
         public Renderer renderer;
         public int index;
+
         public Material material
         {
             get { return renderer.sharedMaterials[index]; }
         }
+
         public MaterialSlot(Renderer renderer, int index)
         {
             this.renderer = renderer;
             this.index = index;
         }
+
         public static MaterialSlot[] GetAllSlotsFrom(Renderer renderer)
         {
             var result = new MaterialSlot[renderer.sharedMaterials.Length];
@@ -108,6 +120,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             {
                 result[i] = new MaterialSlot(renderer, i);
             }
+
             return result;
         }
 #if UNITY_EDITOR
@@ -157,7 +170,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 ShaderAnalyzer.ParseAndCacheAllShaders(FindAllUsedMaterials().Select(m => m.shader), true,
                     (done, total) => DisplayProgressBar($"Parsing Shaders ({done}/{total})", 0.05f + 0.15f * done / total));
             }
-            physBonesToDisable = FindAllPhysBonesToDisable();
+
             Profiler.StartNextSection("ConvertStaticMeshesToSkinnedMeshes()");
             ConvertStaticMeshesToSkinnedMeshes();
             Profiler.StartNextSection("CalculateUsedBlendShapePaths()");
@@ -187,7 +200,6 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             FixAllAnimationPaths();
             Profiler.StartNextSection("MoveRingFingerColliderToFeet()");
             DisplayProgressBar("Done", 1.0f);
-            MoveRingFingerColliderToFeet();
             Profiler.StartNextSection("DestroyImmediate(this)");
             DestroyImmediate(this);
             Profiler.EndSection();
@@ -200,52 +212,120 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         }
     }
 
-    public static bool HasCustomShaderSupport { get => EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64; }
+    public static bool HasCustomShaderSupport
+    {
+        get => EditorUserBuildSettings.activeBuildTarget == BuildTarget.StandaloneWindows64;
+    }
 
-    #if HAS_IEDITOR_ONLY
-    public bool ApplyOnUpload { get { return settings.ApplyOnUpload; } set { settings.ApplyOnUpload = value; } }
-    #else
-    public bool ApplyOnUpload { get { return false; } set { settings.ApplyOnUpload = false; } }
-    #endif
-    public bool WritePropertiesAsStaticValues {
+    public bool ApplyOnUpload
+    {
+        get { return settings.ApplyOnUpload; }
+        set { settings.ApplyOnUpload = value; }
+    }
+
+    public bool WritePropertiesAsStaticValues
+    {
         get { return HasCustomShaderSupport && (settings.WritePropertiesAsStaticValues || MergeSkinnedMeshesWithShaderToggle || settings.MergeDifferentPropertyMaterials); }
-        set { settings.WritePropertiesAsStaticValues = value; } }
-    public bool MergeSkinnedMeshes { get { return settings.MergeSkinnedMeshes; } set { settings.MergeSkinnedMeshes = value; } }
-    public bool MergeSkinnedMeshesWithShaderToggle {
+        set { settings.WritePropertiesAsStaticValues = value; }
+    }
+
+    public bool MergeSkinnedMeshes
+    {
+        get { return settings.MergeSkinnedMeshes; }
+        set { settings.MergeSkinnedMeshes = value; }
+    }
+
+    public bool MergeSkinnedMeshesWithShaderToggle
+    {
         get { return HasCustomShaderSupport && settings.MergeSkinnedMeshes && settings.MergeSkinnedMeshesWithShaderToggle != 0; }
-        set { settings.MergeSkinnedMeshesWithShaderToggle = value ? 1 : 0; } }
-    public bool MergeSkinnedMeshesWithNaNimation {
+        set { settings.MergeSkinnedMeshesWithShaderToggle = value ? 1 : 0; }
+    }
+
+    public bool MergeSkinnedMeshesWithNaNimation
+    {
         get { return settings.MergeSkinnedMeshes && settings.MergeSkinnedMeshesWithNaNimation != 0; }
-        set { settings.MergeSkinnedMeshesWithNaNimation = value ? 1 : 0; } }
-    public bool NaNimationAllow3BoneSkinning {
+        set { settings.MergeSkinnedMeshesWithNaNimation = value ? 1 : 0; }
+    }
+
+    public bool NaNimationAllow3BoneSkinning
+    {
         get { return MergeSkinnedMeshesWithNaNimation && settings.NaNimationAllow3BoneSkinning; }
-        set { settings.NaNimationAllow3BoneSkinning = value; } }
-    public bool MergeSkinnedMeshesSeparatedByDefaultEnabledState {
+        set { settings.NaNimationAllow3BoneSkinning = value; }
+    }
+
+    public bool MergeSkinnedMeshesSeparatedByDefaultEnabledState
+    {
         get { return MergeSkinnedMeshesWithNaNimation && settings.MergeSkinnedMeshesSeparatedByDefaultEnabledState; }
-        set { settings.MergeSkinnedMeshesSeparatedByDefaultEnabledState = value; } }
-    public bool MergeStaticMeshesAsSkinned {
+        set { settings.MergeSkinnedMeshesSeparatedByDefaultEnabledState = value; }
+    }
+
+    public bool MergeStaticMeshesAsSkinned
+    {
         get { return settings.MergeSkinnedMeshes && settings.MergeStaticMeshesAsSkinned; }
-        set { settings.MergeStaticMeshesAsSkinned = value; } }
-    public bool MergeDifferentPropertyMaterials {
+        set { settings.MergeStaticMeshesAsSkinned = value; }
+    }
+
+    public bool MergeDifferentPropertyMaterials
+    {
         get { return HasCustomShaderSupport && settings.MergeDifferentPropertyMaterials; }
-        set { settings.MergeDifferentPropertyMaterials = value; } }
-    public bool MergeSameDimensionTextures {
+        set { settings.MergeDifferentPropertyMaterials = value; }
+    }
+
+    public bool MergeSameDimensionTextures
+    {
         get { return settings.MergeDifferentPropertyMaterials && settings.MergeSameDimensionTextures; }
-        set { settings.MergeSameDimensionTextures = value; } }
-    public bool MergeMainTex {
+        set { settings.MergeSameDimensionTextures = value; }
+    }
+
+    public bool MergeMainTex
+    {
         get { return MergeSameDimensionTextures && settings.MergeMainTex; }
-        set { settings.MergeMainTex = value; } }
-    public bool MMDCompatibility { get { return settings.MMDCompatibility; } set { settings.MMDCompatibility = value; } }
-    public bool DeleteUnusedComponents { get { return settings.DeleteUnusedComponents; } set { settings.DeleteUnusedComponents = value; } }
-    public bool DeleteUnusedGameObjects { get { return settings.DeleteUnusedGameObjects != 0; } set { settings.DeleteUnusedGameObjects = value ? 1 : 0; } }
-    public bool OptimizeFXLayer { get { return settings.OptimizeFXLayer; } set { settings.OptimizeFXLayer = value; } }
-    public bool CombineApproximateMotionTimeAnimations {
+        set { settings.MergeMainTex = value; }
+    }
+
+    public bool MMDCompatibility
+    {
+        get { return settings.MMDCompatibility; }
+        set { settings.MMDCompatibility = value; }
+    }
+
+    public bool DeleteUnusedComponents
+    {
+        get { return settings.DeleteUnusedComponents; }
+        set { settings.DeleteUnusedComponents = value; }
+    }
+
+    public bool DeleteUnusedGameObjects
+    {
+        get { return settings.DeleteUnusedGameObjects != 0; }
+        set { settings.DeleteUnusedGameObjects = value ? 1 : 0; }
+    }
+
+    public bool OptimizeFXLayer
+    {
+        get { return settings.OptimizeFXLayer; }
+        set { settings.OptimizeFXLayer = value; }
+    }
+
+    public bool CombineApproximateMotionTimeAnimations
+    {
         get { return settings.OptimizeFXLayer && settings.CombineApproximateMotionTimeAnimations; }
-        set { settings.CombineApproximateMotionTimeAnimations = value; } }
-    public bool DisablePhysBonesWhenUnused { get { return settings.DisablePhysBonesWhenUnused; } set { settings.DisablePhysBonesWhenUnused = value; } }
-    public bool MergeSameRatioBlendShapes { get { return settings.MergeSameRatioBlendShapes; } set { settings.MergeSameRatioBlendShapes = value; } }
-    public bool UseRingFingerAsFootCollider { get { return settings.UseRingFingerAsFootCollider; } set { settings.UseRingFingerAsFootCollider = value; } }
-    public bool ProfileTimeUsed { get { return settings.ProfileTimeUsed; } set { settings.ProfileTimeUsed = value; } } 
+        set { settings.CombineApproximateMotionTimeAnimations = value; }
+    }
+
+    // public bool DisablePhysBonesWhenUnused { get { return settings.DisablePhysBonesWhenUnused; } set { settings.DisablePhysBonesWhenUnused = value; } }
+    public bool MergeSameRatioBlendShapes
+    {
+        get { return settings.MergeSameRatioBlendShapes; }
+        set { settings.MergeSameRatioBlendShapes = value; }
+    }
+
+    //public bool UseRingFingerAsFootCollider { get { return settings.UseRingFingerAsFootCollider; } set { settings.UseRingFingerAsFootCollider = value; } }
+    public bool ProfileTimeUsed
+    {
+        get { return settings.ProfileTimeUsed; }
+        set { settings.ProfileTimeUsed = value; }
+    }
 
     public bool CanChangeSetting(string fieldName)
     {
@@ -266,37 +346,36 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 return MergeSameDimensionTextures;
             case nameof(CombineApproximateMotionTimeAnimations):
                 return settings.OptimizeFXLayer;
-            #if !HAS_IEDITOR_ONLY
             case nameof(ApplyOnUpload):
                 return false;
-            #endif
             default:
                 return true;
         }
     }
 
-    private static Dictionary<string, string> FieldDisplayName = new Dictionary<string, string>() {
-        {nameof(ApplyOnUpload), "Apply on Upload"},
-        {nameof(WritePropertiesAsStaticValues), "Write Properties as Static Values"},
-        {nameof(MergeSkinnedMeshes), "Merge Skinned Meshes"},
-        {nameof(MergeSkinnedMeshesWithShaderToggle), "Use Shader Toggles"},
-        {nameof(MergeSkinnedMeshesWithNaNimation), "NaNimation Toggles"},
-        {nameof(NaNimationAllow3BoneSkinning), "Allow 3 Bone Skinning"},
-        {nameof(MergeSkinnedMeshesSeparatedByDefaultEnabledState), "Keep Default Enabled State"},
-        {nameof(MergeStaticMeshesAsSkinned), "Merge Static Meshes as Skinned"},
-        {nameof(MergeDifferentPropertyMaterials), "Merge Different Property Materials"},
-        {nameof(MergeSameDimensionTextures), "Merge Same Dimension Textures"},
-        {nameof(MergeMainTex), "Merge MainTex"},
-        {nameof(MMDCompatibility), "MMD Compatibility"},
-        {nameof(DeleteUnusedComponents), "Delete Unused Components"},
-        {nameof(DeleteUnusedGameObjects), "Delete Unused GameObjects"},
-        {nameof(OptimizeFXLayer), "Optimize FX Layer"},
-        {nameof(CombineApproximateMotionTimeAnimations), "Combine Motion Time Approximation"},
-        {nameof(DisablePhysBonesWhenUnused), "Disable Phys Bones When Unused"},
-        {nameof(MergeSameRatioBlendShapes), "Merge Same Ratio Blend Shapes"},
-        {nameof(UseRingFingerAsFootCollider), "Use Ring Finger as Foot Collider"},
-        {nameof(ProfileTimeUsed), "Profile Time Used"},
-        {nameof(ShowFXLayerMergeErrors), "Show FX Layer Merge Errors"},
+    private static Dictionary<string, string> FieldDisplayName = new Dictionary<string, string>()
+    {
+        { nameof(ApplyOnUpload), "Apply on Upload" },
+        { nameof(WritePropertiesAsStaticValues), "Write Properties as Static Values" },
+        { nameof(MergeSkinnedMeshes), "Merge Skinned Meshes" },
+        { nameof(MergeSkinnedMeshesWithShaderToggle), "Use Shader Toggles" },
+        { nameof(MergeSkinnedMeshesWithNaNimation), "NaNimation Toggles" },
+        { nameof(NaNimationAllow3BoneSkinning), "Allow 3 Bone Skinning" },
+        { nameof(MergeSkinnedMeshesSeparatedByDefaultEnabledState), "Keep Default Enabled State" },
+        { nameof(MergeStaticMeshesAsSkinned), "Merge Static Meshes as Skinned" },
+        { nameof(MergeDifferentPropertyMaterials), "Merge Different Property Materials" },
+        { nameof(MergeSameDimensionTextures), "Merge Same Dimension Textures" },
+        { nameof(MergeMainTex), "Merge MainTex" },
+        { nameof(MMDCompatibility), "MMD Compatibility" },
+        { nameof(DeleteUnusedComponents), "Delete Unused Components" },
+        { nameof(DeleteUnusedGameObjects), "Delete Unused GameObjects" },
+        { nameof(OptimizeFXLayer), "Optimize FX Layer" },
+        { nameof(CombineApproximateMotionTimeAnimations), "Combine Motion Time Approximation" },
+        // {nameof(DisablePhysBonesWhenUnused), "Disable Phys Bones When Unused"},
+        { nameof(MergeSameRatioBlendShapes), "Merge Same Ratio Blend Shapes" },
+        // {nameof(UseRingFingerAsFootCollider), "Use Ring Finger as Foot Collider"},
+        { nameof(ProfileTimeUsed), "Profile Time Used" },
+        { nameof(ShowFXLayerMergeErrors), "Show FX Layer Merge Errors" },
     };
 
     public static string GetDisplayName(string fieldName)
@@ -305,70 +384,74 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             return FieldDisplayName[fieldName];
         }
+
         return fieldName;
     }
 
     private static List<(string name, Dictionary<string, object>)> SettingsPresets = new List<(string name, Dictionary<string, object>)>()
     {
-        ("Basic", new Dictionary<string, object>() {
-            {nameof(Settings.ApplyOnUpload), true},
-            {nameof(Settings.WritePropertiesAsStaticValues), false},
-            {nameof(Settings.MergeSkinnedMeshes), true},
-            {nameof(Settings.MergeSkinnedMeshesWithShaderToggle), 0},
-            {nameof(Settings.MergeSkinnedMeshesWithNaNimation), 0},
-            {nameof(Settings.NaNimationAllow3BoneSkinning), false},
-            {nameof(Settings.MergeSkinnedMeshesSeparatedByDefaultEnabledState), true},
-            {nameof(Settings.MergeStaticMeshesAsSkinned), false},
-            {nameof(Settings.MergeDifferentPropertyMaterials), false},
-            {nameof(Settings.MergeSameDimensionTextures), false},
-            {nameof(Settings.MergeMainTex), false},
-            {nameof(Settings.OptimizeFXLayer), true},
-            {nameof(Settings.CombineApproximateMotionTimeAnimations), false},
-            {nameof(Settings.DisablePhysBonesWhenUnused), true},
-            {nameof(Settings.MergeSameRatioBlendShapes), true},
-            {nameof(Settings.MMDCompatibility), true},
-            {nameof(Settings.DeleteUnusedComponents), true},
-            {nameof(Settings.DeleteUnusedGameObjects), 0},
+        ("Basic", new Dictionary<string, object>()
+        {
+            { nameof(Settings.ApplyOnUpload), true },
+            { nameof(Settings.WritePropertiesAsStaticValues), false },
+            { nameof(Settings.MergeSkinnedMeshes), true },
+            { nameof(Settings.MergeSkinnedMeshesWithShaderToggle), 0 },
+            { nameof(Settings.MergeSkinnedMeshesWithNaNimation), 0 },
+            { nameof(Settings.NaNimationAllow3BoneSkinning), false },
+            { nameof(Settings.MergeSkinnedMeshesSeparatedByDefaultEnabledState), true },
+            { nameof(Settings.MergeStaticMeshesAsSkinned), false },
+            { nameof(Settings.MergeDifferentPropertyMaterials), false },
+            { nameof(Settings.MergeSameDimensionTextures), false },
+            { nameof(Settings.MergeMainTex), false },
+            { nameof(Settings.OptimizeFXLayer), true },
+            { nameof(Settings.CombineApproximateMotionTimeAnimations), false },
+            // {nameof(Settings.DisablePhysBonesWhenUnused), true},
+            { nameof(Settings.MergeSameRatioBlendShapes), true },
+            { nameof(Settings.MMDCompatibility), true },
+            { nameof(Settings.DeleteUnusedComponents), true },
+            { nameof(Settings.DeleteUnusedGameObjects), 0 },
         }),
-        ("Shader Toggles", new Dictionary<string, object>() {
-            {nameof(Settings.ApplyOnUpload), true},
-            {nameof(Settings.WritePropertiesAsStaticValues), true},
-            {nameof(Settings.MergeSkinnedMeshes), true},
-            {nameof(Settings.MergeSkinnedMeshesWithShaderToggle), 1},
-            {nameof(Settings.MergeSkinnedMeshesWithNaNimation), 1},
-            {nameof(Settings.NaNimationAllow3BoneSkinning), false},
-            {nameof(Settings.MergeSkinnedMeshesSeparatedByDefaultEnabledState), true},
-            {nameof(Settings.MergeStaticMeshesAsSkinned), true},
-            {nameof(Settings.MergeDifferentPropertyMaterials), true},
-            {nameof(Settings.MergeSameDimensionTextures), true},
-            {nameof(Settings.MergeMainTex), false},
-            {nameof(Settings.OptimizeFXLayer), true},
-            {nameof(Settings.CombineApproximateMotionTimeAnimations), false},
-            {nameof(Settings.DisablePhysBonesWhenUnused), true},
-            {nameof(Settings.MergeSameRatioBlendShapes), true},
-            {nameof(Settings.MMDCompatibility), true},
-            {nameof(Settings.DeleteUnusedComponents), true},
-            {nameof(Settings.DeleteUnusedGameObjects), 0},
+        ("Shader Toggles", new Dictionary<string, object>()
+        {
+            { nameof(Settings.ApplyOnUpload), true },
+            { nameof(Settings.WritePropertiesAsStaticValues), true },
+            { nameof(Settings.MergeSkinnedMeshes), true },
+            { nameof(Settings.MergeSkinnedMeshesWithShaderToggle), 1 },
+            { nameof(Settings.MergeSkinnedMeshesWithNaNimation), 1 },
+            { nameof(Settings.NaNimationAllow3BoneSkinning), false },
+            { nameof(Settings.MergeSkinnedMeshesSeparatedByDefaultEnabledState), true },
+            { nameof(Settings.MergeStaticMeshesAsSkinned), true },
+            { nameof(Settings.MergeDifferentPropertyMaterials), true },
+            { nameof(Settings.MergeSameDimensionTextures), true },
+            { nameof(Settings.MergeMainTex), false },
+            { nameof(Settings.OptimizeFXLayer), true },
+            { nameof(Settings.CombineApproximateMotionTimeAnimations), false },
+            // {nameof(Settings.DisablePhysBonesWhenUnused), true},
+            { nameof(Settings.MergeSameRatioBlendShapes), true },
+            { nameof(Settings.MMDCompatibility), true },
+            { nameof(Settings.DeleteUnusedComponents), true },
+            { nameof(Settings.DeleteUnusedGameObjects), 0 },
         }),
-        ("Full", new Dictionary<string, object>() {
-            {nameof(Settings.ApplyOnUpload), true},
-            {nameof(Settings.WritePropertiesAsStaticValues), true},
-            {nameof(Settings.MergeSkinnedMeshes), true},
-            {nameof(Settings.MergeSkinnedMeshesWithShaderToggle), 1},
-            {nameof(Settings.MergeSkinnedMeshesWithNaNimation), 1},
-            {nameof(Settings.NaNimationAllow3BoneSkinning), true},
-            {nameof(Settings.MergeSkinnedMeshesSeparatedByDefaultEnabledState), false},
-            {nameof(Settings.MergeStaticMeshesAsSkinned), true},
-            {nameof(Settings.MergeDifferentPropertyMaterials), true},
-            {nameof(Settings.MergeSameDimensionTextures), true},
-            {nameof(Settings.MergeMainTex), true},
-            {nameof(Settings.OptimizeFXLayer), true},
-            {nameof(Settings.CombineApproximateMotionTimeAnimations), true},
-            {nameof(Settings.DisablePhysBonesWhenUnused), true},
-            {nameof(Settings.MergeSameRatioBlendShapes), true},
-            {nameof(Settings.MMDCompatibility), false},
-            {nameof(Settings.DeleteUnusedComponents), true},
-            {nameof(Settings.DeleteUnusedGameObjects), 1},
+        ("Full", new Dictionary<string, object>()
+        {
+            { nameof(Settings.ApplyOnUpload), true },
+            { nameof(Settings.WritePropertiesAsStaticValues), true },
+            { nameof(Settings.MergeSkinnedMeshes), true },
+            { nameof(Settings.MergeSkinnedMeshesWithShaderToggle), 1 },
+            { nameof(Settings.MergeSkinnedMeshesWithNaNimation), 1 },
+            { nameof(Settings.NaNimationAllow3BoneSkinning), true },
+            { nameof(Settings.MergeSkinnedMeshesSeparatedByDefaultEnabledState), false },
+            { nameof(Settings.MergeStaticMeshesAsSkinned), true },
+            { nameof(Settings.MergeDifferentPropertyMaterials), true },
+            { nameof(Settings.MergeSameDimensionTextures), true },
+            { nameof(Settings.MergeMainTex), true },
+            { nameof(Settings.OptimizeFXLayer), true },
+            { nameof(Settings.CombineApproximateMotionTimeAnimations), true },
+            // {nameof(Settings.DisablePhysBonesWhenUnused), true},
+            { nameof(Settings.MergeSameRatioBlendShapes), true },
+            { nameof(Settings.MMDCompatibility), false },
+            { nameof(Settings.DeleteUnusedComponents), true },
+            { nameof(Settings.DeleteUnusedGameObjects), 1 },
         }),
     };
 
@@ -390,8 +473,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (typeof(int) == field.FieldType && (int)entry.Value == 0 && (int)field.GetValue(settings) == 1)
                 return false;
         }
+
         return true;
     }
+
     public void SetPreset(string presetName)
     {
         var preset = SettingsPresets.Find(x => x.name == presetName).Item2;
@@ -399,6 +484,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             typeof(Settings).GetField(field.Key).SetValue(settings, field.Value);
         }
+
         ApplyAutoSettings();
     }
 
@@ -411,10 +497,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             DeleteUnusedGameObjects = !UsesAnyLayerMasks();
         }
+
         if (settings.MergeSkinnedMeshesWithShaderToggle == 2)
         {
             MergeSkinnedMeshesWithShaderToggle = GetPolyCount() < MaxPolyCountForAutoShaderToggle;
         }
+
         if (settings.MergeSkinnedMeshesWithNaNimation == 2)
         {
             MergeSkinnedMeshesWithNaNimation = GetPolyCount() < MaxPolyCountForAutoShaderToggle;
@@ -445,7 +533,9 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     private HashSet<string> convertedMeshRendererPaths = new HashSet<string>();
     private Dictionary<Transform, Transform> movingParentMap = new Dictionary<Transform, Transform>();
     private Dictionary<string, Transform> transformFromOldPath = new Dictionary<string, Transform>();
+
     private Dictionary<EditorCurveBinding, float> constantAnimatedValuesToAdd = new Dictionary<EditorCurveBinding, float>();
+
     // blendshape names come from https://www.deviantart.com/xoriu/art/MMD-Facial-Expressions-Chart-341504917
     private static HashSet<string> MMDBlendShapes = new HashSet<string>()
     {
@@ -550,11 +640,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 AssetDatabase.CreateFolder("Assets", "d4rkAvatarOptimizer");
             }
         }
+
         trashBinPath = trashBinRoot + "/TrashBin/";
         if (!AssetDatabase.IsValidFolder(trashBinRoot + "/TrashBin"))
         {
             AssetDatabase.CreateFolder(trashBinRoot, "TrashBin");
         }
+
         return trashBinPath;
     }
 
@@ -574,6 +666,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 AssetDatabase.CreateFolder("Assets", "d4rkAvatarOptimizer");
             }
         }
+
         trashBinPath = trashBinRoot + "/TrashBin/";
         AssetDatabase.DeleteAsset(trashBinRoot + "/TrashBin");
         AssetDatabase.CreateFolder(trashBinRoot, "TrashBin");
@@ -584,6 +677,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
     private string binaryAssetBundlePath = null;
     private string materialAssetBundlePath = null;
+
     private void CreateUniqueAsset(Object asset, string name)
     {
         Profiler.StartSection("AssetDatabase.CreateAsset()");
@@ -608,8 +702,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 binaryAssetBundlePath = AssetDatabase.GenerateUniqueAssetPath(trashBinPath + "BinaryAssetBundle.asset");
                 AssetDatabase.CreateAsset(ScriptableObject.CreateInstance<BinarySerializationSO>(), binaryAssetBundlePath);
             }
+
             AssetDatabase.AddObjectToAsset(asset, binaryAssetBundlePath);
         }
+
         Profiler.EndSection();
     }
 
@@ -624,6 +720,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 return null;
             path = $"{t.name}/{path}";
         }
+
         return path;
     }
 
@@ -644,6 +741,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (t == null)
                 return null;
         }
+
         return t;
     }
 
@@ -681,10 +779,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 continue;
             polyCount += Enumerable.Range(0, mesh.subMeshCount).Sum(i => mesh.GetIndexCount(i) / 3);
         }
+
         return polyCount;
     }
 
     private Dictionary<Renderer, List<ParticleSystem>> cache_ParticleSystemsUsingRenderer = null;
+
     private List<ParticleSystem> GetParticleSystemsUsingRenderer(Renderer candidate)
     {
         if (cache_ParticleSystemsUsingRenderer == null)
@@ -701,10 +801,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         list = new List<ParticleSystem>();
                         cache_ParticleSystemsUsingRenderer[renderer] = list;
                     }
+
                     list.Add(ps);
                 }
             }
         }
+
         if (cache_ParticleSystemsUsingRenderer.TryGetValue(candidate, out var result))
             return result;
         return cache_ParticleSystemsUsingRenderer[candidate] = new List<ParticleSystem>();
@@ -740,6 +842,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     return false;
             }
         }
+
         return true;
     }
 
@@ -766,6 +869,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             return false;
         if (list[0].receiveShadows != candidate.receiveShadows)
             return false;
+
         bool OneOfParentsHasGameObjectToggleThatTheOthersArentChildrenOf(Transform t, string[] otherPaths)
         {
             while ((t = t.parent) != transform)
@@ -774,8 +878,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 if (FindAllGameObjectTogglePaths().Contains(path) && otherPaths.All(p => !p.StartsWith(path)))
                     return true;
             }
+
             return false;
         }
+
         if (OneOfParentsHasGameObjectToggleThatTheOthersArentChildrenOf(list[0].transform, new string[] { GetPathToRoot(candidate.transform.parent) }))
             return false;
         if (OneOfParentsHasGameObjectToggleThatTheOthersArentChildrenOf(candidate.transform, list.Select(r => GetPathToRoot(r.transform.parent)).ToArray()))
@@ -786,6 +892,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (list.Any(r => GetRendererDefaultEnabledState(r) != candidateDefaultEnabledState))
                 return false;
         }
+
         if (CanCombineRendererWithBasicMerge(list, candidate, true))
             return true;
         if (!MergeSkinnedMeshesWithShaderToggle)
@@ -798,6 +905,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     }
 
     private Dictionary<string, bool> cache_MeshUses4BoneSkinning = null;
+
     private bool MeshUses4BoneSkinning(string path)
     {
         if (cache_MeshUses4BoneSkinning == null)
@@ -816,10 +924,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (boneWeights[i].weight3 > 0)
                 return cache_MeshUses4BoneSkinning[path] = true;
         }
+
         return cache_MeshUses4BoneSkinning[path] = false;
     }
 
     private Dictionary<string, bool> cache_CanUseNaNimationOnMesh = null;
+
     public bool CanUseNaNimationOnMesh(string path)
     {
         if (!MergeSkinnedMeshesWithNaNimation)
@@ -837,9 +947,11 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     }
 
     private HashSet<string> cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation = null;
+
     public HashSet<string> FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation()
     {
-        if (cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation == null) {
+        if (cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation == null)
+        {
             cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation = new HashSet<string>();
             var goOffPaths = new HashSet<string>();
             var goOnPaths = new HashSet<string>();
@@ -848,7 +960,8 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             var fxLayer = GetFXLayer();
             var uselessLayers = FindUselessFXLayers();
             var fxLayerLayers = GetFXLayerLayers();
-            for (int i = 0; fxLayer != null && i < fxLayerLayers.Length; i++) {
+            for (int i = 0; fxLayer != null && i < fxLayerLayers.Length; i++)
+            {
                 if (fxLayerLayers[i] == null || fxLayerLayers[i].stateMachine == null)
                     continue;
                 if (OptimizeFXLayer && (uselessLayers.Contains(i) || IsMergeableFXLayer(i)))
@@ -857,22 +970,30 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 goOnPaths.Clear();
                 meshOffPaths.Clear();
                 meshOnPaths.Clear();
-                foreach (var state in fxLayerLayers[i].stateMachine.EnumerateAllStates()) {
+                foreach (var state in fxLayerLayers[i].stateMachine.EnumerateAllStates())
+                {
                     if (state.motion == null)
                         continue;
-                    foreach (var clip in state.motion.EnumerateAllClips()) {
-                        foreach (var binding in AnimationUtility.GetCurveBindings(clip)) {
-                            if (binding.type == typeof(GameObject) && binding.propertyName == "m_IsActive") {
+                    foreach (var clip in state.motion.EnumerateAllClips())
+                    {
+                        foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                        {
+                            if (binding.type == typeof(GameObject) && binding.propertyName == "m_IsActive")
+                            {
                                 var curve = AnimationUtility.GetEditorCurve(clip, binding);
-                                foreach (var key in curve.keys) {
+                                foreach (var key in curve.keys)
+                                {
                                     if (key.value == 0)
                                         goOffPaths.Add(binding.path);
                                     else if (key.value == 1)
                                         goOnPaths.Add(binding.path);
                                 }
-                            } else if (typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled") {
+                            }
+                            else if (typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled")
+                            {
                                 var curve = AnimationUtility.GetEditorCurve(clip, binding);
-                                foreach (var key in curve.keys) {
+                                foreach (var key in curve.keys)
+                                {
                                     if (key.value == 0)
                                         meshOffPaths.Add(binding.path);
                                     else if (key.value == 1)
@@ -882,21 +1003,26 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         }
                     }
                 }
+
                 cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation.UnionWith(goOnPaths.Except(goOffPaths));
                 cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation.UnionWith(meshOnPaths.Except(meshOffPaths));
             }
-            foreach (var path in cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation.ToList()) {
+
+            foreach (var path in cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation.ToList())
+            {
                 var t = GetTransformFromPath(path);
                 if (t == null || (t.GetComponent<MeshRenderer>() == null && t.GetComponent<SkinnedMeshRenderer>() == null))
                     cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation.Remove(path);
             }
         }
+
         return cache_FindAllPathsWhereMeshOrGameObjectHasOnlyOnAnimation;
     }
 
     private Dictionary<string, HashSet<AnimationClip>> cache_FindAllAnimationClipsAffectingRenderer = null;
     private bool? cache_withNaNimation = null;
     private Dictionary<(Renderer, Renderer), bool> cache_RendererHaveSameAnimationCurves = null;
+
     private bool RenderersHaveSameAnimationCurves(Renderer a, Renderer b, bool withNaNimation)
     {
         if (cache_withNaNimation == null || cache_withNaNimation != withNaNimation)
@@ -905,11 +1031,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             cache_FindAllAnimationClipsAffectingRenderer = null;
             cache_RendererHaveSameAnimationCurves = null;
         }
+
         if (cache_RendererHaveSameAnimationCurves == null)
             cache_RendererHaveSameAnimationCurves = new Dictionary<(Renderer, Renderer), bool>();
         var aPath = GetPathToRoot(a);
         var bPath = GetPathToRoot(b);
-        if (aPath.CompareTo(bPath) > 0) {
+        if (aPath.CompareTo(bPath) > 0)
+        {
             var temp = aPath;
             aPath = bPath;
             bPath = temp;
@@ -917,14 +1045,19 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             a = b;
             b = temp2;
         }
+
         if (cache_RendererHaveSameAnimationCurves.TryGetValue((a, b), out var result))
             return result;
-        bool IsRelevantBindingForSkinnedMeshMerge(EditorCurveBinding binding) {
-            if(typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName.StartsWithSimple("material.")) {
+
+        bool IsRelevantBindingForSkinnedMeshMerge(EditorCurveBinding binding)
+        {
+            if (typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName.StartsWithSimple("material."))
+            {
                 // ignore bindings for material properties that do not exist for any materials or material swaps on this renderer
 
                 Renderer renderer = GetTransformFromPath(binding.path)?.GetComponent<Renderer>();
-                if(renderer) {
+                if (renderer)
+                {
                     int materialSlotCount = renderer.sharedMaterials.Length;
 
                     var swaps = FindAllMaterialSwapMaterials();
@@ -932,17 +1065,22 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
                     bool propertyExists = false;
 
-                    for(int i = 0; i < materialSlotCount && !propertyExists; ++i) {
+                    for (int i = 0; i < materialSlotCount && !propertyExists; ++i)
+                    {
                         // check the default materials
-                        if(renderer.sharedMaterials[i] != null && renderer.sharedMaterials[i].HasProperty(materialProperty)) {
+                        if (renderer.sharedMaterials[i] != null && renderer.sharedMaterials[i].HasProperty(materialProperty))
+                        {
                             propertyExists = true;
                             break;
                         }
 
                         // check the material swaps
-                        if(swaps.TryGetValue((binding.path, i), out var mats)) {
-                            foreach(Material mat in mats) {
-                                if(mat != null && mat.HasProperty(materialProperty)) {
+                        if (swaps.TryGetValue((binding.path, i), out var mats))
+                        {
+                            foreach (Material mat in mats)
+                            {
+                                if (mat != null && mat.HasProperty(materialProperty))
+                                {
                                     propertyExists = true;
                                     break;
                                 }
@@ -951,22 +1089,27 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     }
 
                     // if the property does not exist, this binding is not relevent
-                    if(!propertyExists)
+                    if (!propertyExists)
                         return false;
                 }
             }
-            
-            if (withNaNimation && CanUseNaNimationOnMesh(binding.path)) {
+
+            if (withNaNimation && CanUseNaNimationOnMesh(binding.path))
+            {
                 if (typeof(Renderer).IsAssignableFrom(binding.type))
                     return !binding.propertyName.StartsWithSimple("blendShape.") && binding.propertyName != "m_Enabled";
-            } else {
+            }
+            else
+            {
                 if (typeof(Renderer).IsAssignableFrom(binding.type))
                     return !binding.propertyName.StartsWithSimple("blendShape.");
                 if (binding.type == typeof(GameObject) && binding.propertyName == "m_IsActive")
                     return true;
             }
+
             return false;
         }
+
         Dictionary<string, HashSet<AnimationClip>> FindAllAnimationClipsAffectingRenderer()
         {
             if (cache_FindAllAnimationClipsAffectingRenderer != null)
@@ -982,12 +1125,15 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         {
                             cache_FindAllAnimationClipsAffectingRenderer[binding.path] = clips = new HashSet<AnimationClip>();
                         }
+
                         clips.Add(clip);
                     }
                 }
             }
+
             return cache_FindAllAnimationClipsAffectingRenderer;
         }
+
         var aHasClips = FindAllAnimationClipsAffectingRenderer().TryGetValue(aPath, out var aClips);
         var bHasClips = FindAllAnimationClipsAffectingRenderer().TryGetValue(bPath, out var bClips);
         if (aHasClips != bHasClips)
@@ -1020,6 +1166,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 {
                     continue;
                 }
+
                 var curve = AnimationUtility.GetEditorCurve(clip, binding);
                 var otherCurve = AnimationUtility.GetEditorCurve(clip, otherBinding);
                 if (curve.keys.Length != otherCurve.keys.Length)
@@ -1031,6 +1178,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         return cache_RendererHaveSameAnimationCurves[(a, b)] = true;
     }
 
@@ -1038,65 +1186,91 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     private static List<string> VectorPropertyComponents = new List<string> { ".x", ".y", ".z", ".w" };
     private Dictionary<string, HashSet<AnimationClip>> cache_AllAnimationClipsAffectingRendererMaterialProperties = null;
     private Dictionary<(string a, string b), HashSet<string>> cache_FindSameAnimatedMaterialProperties = null;
+
     private HashSet<string> FindSameAnimatedMaterialProperties(string aPath, string bPath)
     {
         if (cache_FindSameAnimatedMaterialProperties == null)
             cache_FindSameAnimatedMaterialProperties = new Dictionary<(string a, string b), HashSet<string>>();
-        if (aPath.CompareTo(bPath) > 0) {
+        if (aPath.CompareTo(bPath) > 0)
+        {
             var temp = aPath;
             aPath = bPath;
             bPath = temp;
         }
+
         if (cache_FindSameAnimatedMaterialProperties.TryGetValue((aPath, bPath), out var cachedResult))
             return cachedResult;
-        bool IsRelevantBinding(EditorCurveBinding binding) {
+
+        bool IsRelevantBinding(EditorCurveBinding binding)
+        {
             return typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName.StartsWithSimple("material.");
         }
-        if (cache_AllAnimationClipsAffectingRendererMaterialProperties == null) {
+
+        if (cache_AllAnimationClipsAffectingRendererMaterialProperties == null)
+        {
             cache_AllAnimationClipsAffectingRendererMaterialProperties = new Dictionary<string, HashSet<AnimationClip>>();
-            foreach (var clip in GetAllUsedAnimationClips()) {
-                foreach (var binding in AnimationUtility.GetCurveBindings(clip)) {
-                    if (IsRelevantBinding(binding)) {
-                        if (!cache_AllAnimationClipsAffectingRendererMaterialProperties.TryGetValue(binding.path, out var clips)) {
+            foreach (var clip in GetAllUsedAnimationClips())
+            {
+                foreach (var binding in AnimationUtility.GetCurveBindings(clip))
+                {
+                    if (IsRelevantBinding(binding))
+                    {
+                        if (!cache_AllAnimationClipsAffectingRendererMaterialProperties.TryGetValue(binding.path, out var clips))
+                        {
                             cache_AllAnimationClipsAffectingRendererMaterialProperties[binding.path] = clips = new HashSet<AnimationClip>();
                         }
+
                         clips.Add(clip);
                     }
                 }
             }
         }
+
         var allClips = new HashSet<AnimationClip>();
         if (cache_AllAnimationClipsAffectingRendererMaterialProperties.TryGetValue(aPath, out var aClips))
             allClips.UnionWith(aClips);
         if (cache_AllAnimationClipsAffectingRendererMaterialProperties.TryGetValue(bPath, out var bClips))
             allClips.UnionWith(bClips);
         var result = new HashSet<string>();
-        foreach (var clip in allClips) {
+        foreach (var clip in allClips)
+        {
             var bindings = AnimationUtility.GetCurveBindings(clip);
-            foreach (var binding in bindings) {
-                if (IsRelevantBinding(binding) && (binding.path == aPath || binding.path == bPath)) {
+            foreach (var binding in bindings)
+            {
+                if (IsRelevantBinding(binding) && (binding.path == aPath || binding.path == bPath))
+                {
                     result.Add(binding.propertyName);
                 }
             }
         }
-        foreach (var clip in allClips) {
+
+        foreach (var clip in allClips)
+        {
             var bindings = AnimationUtility.GetCurveBindings(clip);
-            foreach (var binding in bindings) {
-                if (IsRelevantBinding(binding) && (binding.path == aPath || binding.path == bPath) && result.Contains(binding.propertyName)) {
+            foreach (var binding in bindings)
+            {
+                if (IsRelevantBinding(binding) && (binding.path == aPath || binding.path == bPath) && result.Contains(binding.propertyName))
+                {
                     var otherBinding = binding;
                     otherBinding.path = binding.path == aPath ? bPath : aPath;
-                    if (!bindings.Contains(otherBinding)) {
+                    if (!bindings.Contains(otherBinding))
+                    {
                         result.Remove(binding.propertyName);
                         continue;
                     }
+
                     var aKeys = AnimationUtility.GetEditorCurve(clip, binding).keys;
                     var bKeys = AnimationUtility.GetEditorCurve(clip, otherBinding).keys;
-                    if (aKeys.Length != bKeys.Length) {
+                    if (aKeys.Length != bKeys.Length)
+                    {
                         result.Remove(binding.propertyName);
                         continue;
                     }
-                    for (int i = 0; i < aKeys.Length; ++i) {
-                        if (aKeys[i].value != bKeys[i].value || aKeys[i].time != bKeys[i].time) {
+
+                    for (int i = 0; i < aKeys.Length; ++i)
+                    {
+                        if (aKeys[i].value != bKeys[i].value || aKeys[i].time != bKeys[i].time)
+                        {
                             result.Remove(binding.propertyName);
                             break;
                         }
@@ -1104,30 +1278,42 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         var colorProperties = new HashSet<string>();
         var vectorProperties = new HashSet<string>();
-        foreach (var property in result) {
+        foreach (var property in result)
+        {
             if (ColorPropertyComponents.Any(c => property.EndsWith(c)))
                 colorProperties.Add(property.Substring(0, property.Length - 2));
             else if (VectorPropertyComponents.Any(c => property.EndsWith(c)))
                 vectorProperties.Add(property.Substring(0, property.Length - 2));
         }
-        foreach (var colorProperty in colorProperties) {
-            if (ColorPropertyComponents.All(c => result.Contains(colorProperty + c))) {
+
+        foreach (var colorProperty in colorProperties)
+        {
+            if (ColorPropertyComponents.All(c => result.Contains(colorProperty + c)))
+            {
                 result.Add(colorProperty);
             }
+
             ColorPropertyComponents.ForEach(c => result.Remove(colorProperty + c));
         }
-        foreach (var vectorProperty in vectorProperties) {
-            if (VectorPropertyComponents.All(c => result.Contains(vectorProperty + c))) {
+
+        foreach (var vectorProperty in vectorProperties)
+        {
+            if (VectorPropertyComponents.All(c => result.Contains(vectorProperty + c)))
+            {
                 result.Add(vectorProperty);
             }
+
             VectorPropertyComponents.ForEach(c => result.Remove(vectorProperty + c));
         }
+
         return cache_FindSameAnimatedMaterialProperties[(aPath, bPath)] = new HashSet<string>(result.Select(p => p.Substring("material.".Length)));
     }
 
     private HashSet<Transform> cache_FindAllTransformsWithScaleAnimation = null;
+
     private HashSet<Transform> FindAllTransformsWithScaleAnimation()
     {
         if (cache_FindAllTransformsWithScaleAnimation == null)
@@ -1144,6 +1330,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         return cache_FindAllTransformsWithScaleAnimation;
     }
 
@@ -1161,18 +1348,17 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
     public bool UsesAnyLayerMasks()
     {
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = GetComponent<CVRAvatar>();
         if (avDescriptor == null)
             return false;
-        var playableLayers = avDescriptor.baseAnimationLayers.Union(avDescriptor.specialAnimationLayers).ToArray();
-        foreach (var playableLayer in playableLayers)
-        {
-            var controller = playableLayer.animatorController as AnimatorController;
-            if (controller == null)
-                continue;
-            if (controller.layers.Any(layer => layer.avatarMask != null))
-                return true;
-        }
+
+        var controller = avDescriptor.overrides.runtimeAnimatorController as AnimatorController;
+        if (controller == null)
+            return false;
+        ;
+        if (controller.layers.Any(layer => layer.avatarMask != null))
+            return true;
+
         return false;
     }
 
@@ -1192,6 +1378,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 continue;
             unused.Add(skinnedMeshRenderer);
         }
+
         return unused;
     }
 
@@ -1214,30 +1401,37 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         var unmergableRenderers = new List<Renderer>();
         var exclusions = GetAllExcludedTransforms();
         var penetrators = FindAllPenetrators();
-        foreach (var renderer in renderers) {
+        foreach (var renderer in renderers)
+        {
             if (renderer.sharedMaterials.Length == 0)
                 continue;
 
             if (exclusions.Contains(renderer.transform) ||
-                    !(renderer is SkinnedMeshRenderer || renderer is MeshRenderer) ||
-                    renderer.GetSharedMesh() == null ||
-                    penetrators.Contains(renderer)) {
+                !(renderer is SkinnedMeshRenderer || renderer is MeshRenderer) ||
+                renderer.GetSharedMesh() == null ||
+                penetrators.Contains(renderer))
+            {
                 unmergableRenderers.Add(renderer);
                 continue;
             }
 
             bool foundMatch = false;
-            foreach (var subList in matchedSkinnedMeshes) {
-                if (CanCombineRendererWith(subList, renderer)) {
+            foreach (var subList in matchedSkinnedMeshes)
+            {
+                if (CanCombineRendererWith(subList, renderer))
+                {
                     subList.Add(renderer);
                     foundMatch = true;
                     break;
                 }
             }
-            if (!foundMatch) {
+
+            if (!foundMatch)
+            {
                 matchedSkinnedMeshes.Add(new List<Renderer> { renderer });
             }
         }
+
         matchedSkinnedMeshes.AddRange(unmergableRenderers.Select(r => new List<Renderer> { r }));
         for (int i = 0; i < matchedSkinnedMeshes.Count && MergeStaticMeshesAsSkinned; i++)
         {
@@ -1260,19 +1454,21 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 mergedMeshes.Remove(meshRenderer);
             }
         }
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+
+        var avDescriptor = GetComponent<CVRAvatar>();
         foreach (var subList in matchedSkinnedMeshes)
         {
             if (subList.Count == 1)
                 continue;
             var obj = subList.OrderByDescending(smr => GetPathToRoot(smr) == "Body" ? 1 : 0)
-                .ThenByDescending(smr => smr == avDescriptor.VisemeSkinnedMesh)
+                .ThenByDescending(smr => smr == avDescriptor.bodyMesh)
                 .ThenBy(smr => GetPathToRoot(smr).Count(c => c == '/')).First();
             int index = subList.IndexOf(obj);
             var oldFirst = subList[0];
             subList[0] = subList[index];
             subList[index] = oldFirst;
         }
+
         matchedSkinnedMeshes = matchedSkinnedMeshes
             .OrderBy(subList => subList[0] is SkinnedMeshRenderer || subList[0] is MeshRenderer ? 0 : 1)
             .ThenByDescending(subList => subList.Count).ToList();
@@ -1280,21 +1476,29 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     }
 
     private HashSet<string> cache_TargetPathHasAnyMaterialSwap = null;
+
     private bool TargetPathHasAnyMaterialSwap(string path)
     {
-        if (cache_TargetPathHasAnyMaterialSwap == null) {
+        if (cache_TargetPathHasAnyMaterialSwap == null)
+        {
             cache_TargetPathHasAnyMaterialSwap = new HashSet<string>();
-            foreach (var oldPath in FindAllMaterialSwapMaterials().Keys.Select(key => key.Item1).Distinct()) {
+            foreach (var oldPath in FindAllMaterialSwapMaterials().Keys.Select(key => key.Item1).Distinct())
+            {
                 var newPath = oldPath;
-                if (oldPathToMergedPath.TryGetValue(oldPath, out var mergedPath)) {
+                if (oldPathToMergedPath.TryGetValue(oldPath, out var mergedPath))
+                {
                     newPath = mergedPath;
                 }
-                if (transformFromOldPath.TryGetValue(newPath, out var t) && t != null) {
+
+                if (transformFromOldPath.TryGetValue(newPath, out var t) && t != null)
+                {
                     newPath = GetPathToRoot(t);
                 }
+
                 cache_TargetPathHasAnyMaterialSwap.Add(newPath);
             }
         }
+
         return cache_TargetPathHasAnyMaterialSwap.Contains(path);
     }
 
@@ -1315,6 +1519,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 {
                     path = path.Substring(0, path.Length - "/d4rkAO_mergeTargetRoot".Length);
                 }
+
                 changed = changed || path != newBinding.path;
                 newBinding.path = path;
                 if (binding.type == typeof(MeshRenderer) && !transform.TryGetComponent(out MeshRenderer renderer))
@@ -1324,6 +1529,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         return newBinding;
     }
 
@@ -1345,6 +1551,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             newBinding.type = modifiedPath.Item3;
             changed = true;
         }
+
         return FixAnimationBindingPath(newBinding, ref changed);
     }
 
@@ -1358,86 +1565,103 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             {
                 key.value = float.NaN;
             }
+
             newCurve.AddKey(key);
         }
+
         newCurve.preWrapMode = curve.preWrapMode;
         newCurve.postWrapMode = curve.postWrapMode;
         return newCurve;
     }
 
-    private static readonly Dictionary<char, char> otherVectorOrColorComponent = new Dictionary<char, char> {
+    private static readonly Dictionary<char, char> otherVectorOrColorComponent = new Dictionary<char, char>
+    {
         { 'x', 'r' }, { 'y', 'g' }, { 'z', 'b' }, { 'w', 'a' },
         { 'r', 'x' }, { 'g', 'y' }, { 'b', 'z' }, { 'a', 'w' },
     };
+
     Dictionary<string, Dictionary<Type, HashSet<string>>> cache_IsAnimatableBinding = null;
-    public bool IsAnimatableBinding(EditorCurveBinding binding) {
+
+    public bool IsAnimatableBinding(EditorCurveBinding binding)
+    {
         if (cache_IsAnimatableBinding == null)
             cache_IsAnimatableBinding = new Dictionary<string, Dictionary<Type, HashSet<string>>>();
 
-        if (!cache_IsAnimatableBinding.TryGetValue(binding.path, out var animatableBindings)) {
+        if (!cache_IsAnimatableBinding.TryGetValue(binding.path, out var animatableBindings))
+        {
             animatableBindings = new Dictionary<Type, HashSet<string>>();
             GameObject targetObject = GetTransformFromPath(binding.path)?.gameObject;
-            if (targetObject != null) {
-                foreach (var animatableBinding in AnimationUtility.GetAnimatableBindings(targetObject, gameObject)) {
+            if (targetObject != null)
+            {
+                foreach (var animatableBinding in AnimationUtility.GetAnimatableBindings(targetObject, gameObject))
+                {
                     var name = animatableBinding.propertyName;
                     var type = animatableBinding.type;
-                    if (!animatableBindings.TryGetValue(type, out var animatableProperties)) {
+                    if (!animatableBindings.TryGetValue(type, out var animatableProperties))
+                    {
                         animatableProperties = new HashSet<string>();
                         animatableBindings[type] = animatableProperties;
                     }
+
                     animatableProperties.Add(name);
-                    if (name.Length > 2 && name[name.Length - 2] == '.' && otherVectorOrColorComponent.TryGetValue(name[name.Length - 1], out var otherComponent)) {
+                    if (name.Length > 2 && name[name.Length - 2] == '.' && otherVectorOrColorComponent.TryGetValue(name[name.Length - 1], out var otherComponent))
+                    {
                         // Color & Vector properties can both be animated by .xyzw or .rgba but only one of them gets returned by GetAnimatableBindings
                         animatableProperties.Add(name.Substring(0, name.Length - 1) + otherComponent);
                     }
                 }
-                if (!animatableBindings.ContainsKey(typeof(GameObject))) {
+
+                if (!animatableBindings.ContainsKey(typeof(GameObject)))
+                {
                     animatableBindings[typeof(GameObject)] = new HashSet<string>();
                 }
+
                 animatableBindings[typeof(GameObject)].Add("ComponentExists");
-                foreach (var component in targetObject.GetNonNullComponents()) {
+                foreach (var component in targetObject.GetNonNullComponents())
+                {
                     var componentType = component.GetType();
-                    if (!animatableBindings.ContainsKey(componentType)) {
+                    if (!animatableBindings.ContainsKey(componentType))
+                    {
                         animatableBindings[componentType] = new HashSet<string>();
                     }
+
                     animatableBindings[componentType].Add("ComponentExists");
                 }
-                if (targetObject.TryGetComponent(out VRCStation station)) {
-                    // even if box collider doesn't exist right now, the station script will create one at runtime
-                    var boxColliderType = typeof(BoxCollider);
-                    if (!animatableBindings.ContainsKey(boxColliderType)) {
-                        animatableBindings[boxColliderType] = new HashSet<string>();
-                    }
-                    animatableBindings[boxColliderType].UnionWith(new string[] {
-                        "ComponentExists", "m_IsTrigger", "m_Enabled",
-                        "m_Center.x", "m_Center.y", "m_Center.z",
-                        "m_Size.x", "m_Size.y", "m_Size.z"
-                    });
-                }
             }
+
             cache_IsAnimatableBinding[binding.path] = animatableBindings;
         }
-        if (GetAllExcludedTransformPaths().Contains(binding.path)) {
+
+        if (GetAllExcludedTransformPaths().Contains(binding.path))
+        {
             return true;
         }
-        if (animatableBindings.Count == 0) {
+
+        if (animatableBindings.Count == 0)
+        {
             return false;
         }
-        if (binding.propertyName.StartsWithSimple("material.") && TargetPathHasAnyMaterialSwap(binding.path)) {
+
+        if (binding.propertyName.StartsWithSimple("material.") && TargetPathHasAnyMaterialSwap(binding.path))
+        {
             return true;
         }
+
         // only check for the property name when the type is a Renderer as GetAnimatableBindings seems to be very unreliable
         // otherwise only check if the component exists
-        foreach (var kvp in animatableBindings) {
-            if (binding.type.IsAssignableFrom(kvp.Key) && (!typeof(Renderer).IsAssignableFrom(binding.type) || kvp.Value.Contains(binding.propertyName))) {
+        foreach (var kvp in animatableBindings)
+        {
+            if (binding.type.IsAssignableFrom(kvp.Key) && (!typeof(Renderer).IsAssignableFrom(binding.type) || kvp.Value.Contains(binding.propertyName)))
+            {
                 return true;
             }
         }
 
         return false;
     }
-    
+
     private Dictionary<float, AnimationClip> cache_DummyAnimationClipOfLength = null;
+
     private AnimationClip FixAnimationClipPaths(AnimationClip clip)
     {
         if (clip.name == "d4rkAvatarOptimizer_MergedLayers_Constants")
@@ -1448,24 +1672,35 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         bool changed = false;
         float lastUsedKeyframeTime = -1;
         float lastUnusedKeyframeTime = -1;
-        void SetFloatCurve(AnimationClip clipToSet, EditorCurveBinding bindingToSet, AnimationCurve curveToSet) {
-            if (IsAnimatableBinding(bindingToSet)) {
+
+        void SetFloatCurve(AnimationClip clipToSet, EditorCurveBinding bindingToSet, AnimationCurve curveToSet)
+        {
+            if (IsAnimatableBinding(bindingToSet))
+            {
                 lastUsedKeyframeTime = Mathf.Max(curveToSet.length > 0 ? curveToSet.keys[curveToSet.length - 1].time : 0, lastUsedKeyframeTime);
                 AnimationUtility.SetEditorCurve(clipToSet, bindingToSet, curveToSet);
-            } else {
+            }
+            else
+            {
                 lastUnusedKeyframeTime = Mathf.Max(curveToSet.length > 0 ? curveToSet.keys[curveToSet.length - 1].time : 0, lastUnusedKeyframeTime);
                 changed = true;
             }
         }
-        void SetObjectReferenceCurve(AnimationClip clipToSet, EditorCurveBinding bindingToSet, ObjectReferenceKeyframe[] curveToSet) {
-            if (IsAnimatableBinding(bindingToSet)) {
+
+        void SetObjectReferenceCurve(AnimationClip clipToSet, EditorCurveBinding bindingToSet, ObjectReferenceKeyframe[] curveToSet)
+        {
+            if (IsAnimatableBinding(bindingToSet))
+            {
                 lastUsedKeyframeTime = Mathf.Max(curveToSet.Length > 0 ? curveToSet[curveToSet.Length - 1].time : 0, lastUsedKeyframeTime);
                 AnimationUtility.SetObjectReferenceCurve(clipToSet, bindingToSet, curveToSet);
-            } else {
+            }
+            else
+            {
                 lastUnusedKeyframeTime = Mathf.Max(curveToSet.Length > 0 ? curveToSet[curveToSet.Length - 1].time : 0, lastUnusedKeyframeTime);
                 changed = true;
             }
         }
+
         foreach (var binding in AnimationUtility.GetCurveBindings(clip))
         {
             var curve = AnimationUtility.GetEditorCurve(clip, binding);
@@ -1474,15 +1709,20 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             {
                 SetFloatCurve(newClip, FixAnimationBindingPath(binding, ref changed), curve);
             }
-            if (fixedBinding.propertyName.StartsWithSimple("NaNimation")) {
+
+            if (fixedBinding.propertyName.StartsWithSimple("NaNimation"))
+            {
                 var shaderToggleInfo = fixedBinding.propertyName.Substring("NaNimation".Length);
                 var propertyNames = new string[] { "m_LocalScale.x", "m_LocalScale.y", "m_LocalScale.z" };
                 var NaNCurve = ReplaceZeroWithNaN(curve);
-                for (int i = 0; i < propertyNames.Length; i++) {
+                for (int i = 0; i < propertyNames.Length; i++)
+                {
                     fixedBinding.propertyName = propertyNames[i];
                     SetFloatCurve(newClip, fixedBinding, NaNCurve);
                 }
-                if (shaderToggleInfo.Length > 0) {
+
+                if (shaderToggleInfo.Length > 0)
+                {
                     shaderToggleInfo = shaderToggleInfo.Substring(1);
                     var semicolonIndex = shaderToggleInfo.IndexOf(';');
                     fixedBinding.path = shaderToggleInfo.Substring(semicolonIndex + 1);
@@ -1490,30 +1730,20 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     fixedBinding.type = typeof(SkinnedMeshRenderer);
                     SetFloatCurve(newClip, FixAnimationBindingPath(fixedBinding, ref changed), curve);
                 }
-            } else {
+            }
+            else
+            {
                 SetFloatCurve(newClip, fixedBinding, curve);
-                if (fixedBinding.propertyName.StartsWithSimple($"material.d4rkAvatarOptimizer") && MergeSkinnedMeshesWithNaNimation) {
+                if (fixedBinding.propertyName.StartsWithSimple($"material.d4rkAvatarOptimizer") && MergeSkinnedMeshesWithNaNimation)
+                {
                     var otherBinding = fixedBinding;
                     var match = Regex.Match(fixedBinding.propertyName, @"material\.d4rkAvatarOptimizer(.+)_ArrayIndex\d+(\.[a-z])?");
                     otherBinding.propertyName = $"material.{match.Groups[1].Value}{match.Groups[2].Value}";
                     SetFloatCurve(newClip, otherBinding, curve);
                 }
             }
-            bool addPhysBoneCurves = (binding.type == typeof(SkinnedMeshRenderer) && binding.propertyName == "m_Enabled")
-                || (binding.type == typeof(GameObject) && binding.propertyName == "m_IsActive");
-            if (addPhysBoneCurves && physBonesToDisable.TryGetValue(binding.path, out var physBonePaths))
-            {
-                var physBoneBinding = binding;
-                physBoneBinding.propertyName = "m_Enabled";
-                physBoneBinding.type = typeof(VRCPhysBone);
-                foreach (var physBonePath in physBonePaths)
-                {
-                    physBoneBinding.path = physBonePath;
-                    SetFloatCurve(newClip, FixAnimationBindingPath(physBoneBinding, ref changed), curve);
-                    changed = true;
-                }
-            }
         }
+
         foreach (var binding in AnimationUtility.GetObjectReferenceCurveBindings(clip))
         {
             var curve = AnimationUtility.GetObjectReferenceCurve(clip, binding);
@@ -1533,32 +1763,42 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     }
                 }
             }
+
             var newBinding = FixAnimationBinding(binding, ref changed);
             SetObjectReferenceCurve(newClip, newBinding, curve);
         }
-        if (lastUnusedKeyframeTime > lastUsedKeyframeTime && lastUnusedKeyframeTime > -1) {
+
+        if (lastUnusedKeyframeTime > lastUsedKeyframeTime && lastUnusedKeyframeTime > -1)
+        {
             // add dummy curve referencing nothing to make sure the clip still has the same length as before
             var dummyBinding = EditorCurveBinding.FloatCurve("ThisHopefullyDoesntExist", typeof(GameObject), "m_IsActive");
             var dummyCurve = AnimationCurve.Constant(0, lastUnusedKeyframeTime, 1);
             AnimationUtility.SetEditorCurve(newClip, dummyBinding, dummyCurve);
             changed = true;
-            if (lastUsedKeyframeTime == -1) {
-                if (cache_DummyAnimationClipOfLength == null) {
+            if (lastUsedKeyframeTime == -1)
+            {
+                if (cache_DummyAnimationClipOfLength == null)
+                {
                     cache_DummyAnimationClipOfLength = new Dictionary<float, AnimationClip>();
                 }
-                if (!cache_DummyAnimationClipOfLength.TryGetValue(lastUnusedKeyframeTime, out var dummyClip)) {
+
+                if (!cache_DummyAnimationClipOfLength.TryGetValue(lastUnusedKeyframeTime, out var dummyClip))
+                {
                     newClip.name = $"DummyClip_{lastUnusedKeyframeTime}";
                     CreateUniqueAsset(newClip, newClip.name + ".anim");
                     cache_DummyAnimationClipOfLength[lastUnusedKeyframeTime] = dummyClip = newClip;
                 }
+
                 return dummyClip;
             }
         }
+
         if (changed)
         {
             CreateUniqueAsset(newClip, newClip.name + ".anim");
             return newClip;
         }
+
         return clip;
     }
 
@@ -1583,6 +1823,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             {
                 childNodes[j].motion = FixMotion(childNodes[j].motion, fixedMotions, assetPath);
             }
+
             newTree.children = childNodes;
             fixedMotions[motion] = newTree;
             newTree.hideFlags = HideFlags.HideInHierarchy;
@@ -1592,16 +1833,17 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             Profiler.EndSection();
             return newTree;
         }
+
         return motion;
     }
-    
+
     private void FixAllAnimationPaths()
     {
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = GetComponent<CVRAvatar>();
         if (avDescriptor == null)
             return;
-        
-        int totalControllerCount = avDescriptor.baseAnimationLayers.Length + avDescriptor.specialAnimationLayers.Length;
+
+        int totalControllerCount = 1;
         var layerCopyPaths = new string[totalControllerCount];
         var optimizedControllers = new AnimatorController[totalControllerCount];
 
@@ -1610,7 +1852,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         var fxLayerMap = new Dictionary<int, int>();
         if (OptimizeFXLayer && GetFXLayer() != null)
         {
-            var nonErrors = new HashSet<string>() {"toggle", "motion time", "blend tree", "multi toggle"};
+            var nonErrors = new HashSet<string>() { "toggle", "motion time", "blend tree", "multi toggle" };
             var errors = AnalyzeFXLayerMergeAbility();
             var uselessLayers = FindUselessFXLayers();
             int currentLayer = 0;
@@ -1622,13 +1864,16 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     fxLayersToDestroy.Add(i);
                     continue;
                 }
+
                 if (errors[i].All(e => nonErrors.Contains(e)))
                 {
                     fxLayersToMerge.Add(i);
                     continue;
                 }
+
                 currentLayer++;
             }
+
             if (fxLayersToMerge.Count < 2 && fxLayersToDestroy.Count == 0)
             {
                 fxLayersToMerge.Clear();
@@ -1637,29 +1882,19 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         }
 
         Profiler.StartSection("AnimatorOptimizer.Run()");
-        for (int i = 0; i < avDescriptor.baseAnimationLayers.Length; i++)
+
+        var controller = avDescriptor.overrides.runtimeAnimatorController as AnimatorController;
+        if (controller != null)
         {
-            var controller = avDescriptor.baseAnimationLayers[i].animatorController as AnimatorController;
-            if (controller == null)
-                continue;
-            layerCopyPaths[i] = $"{trashBinPath}BaseAnimationLayer{i}{controller.name}(OptimizedCopy).controller";
-            optimizedControllers[i] = controller == GetFXLayer()
-                ? AnimatorOptimizer.Run(controller, layerCopyPaths[i], fxLayerMap, fxLayersToMerge, fxLayersToDestroy, constantAnimatedValuesToAdd.Select(kvp => (kvp.Key, kvp.Value)).ToList())
-                : AnimatorOptimizer.Copy(controller, layerCopyPaths[i], fxLayerMap);
-            optimizedControllers[i].name = $"BaseAnimationLayer{i}{controller.name}(OptimizedCopy)";
-            avDescriptor.baseAnimationLayers[i].animatorController = optimizedControllers[i];
+            layerCopyPaths[0] = $"{trashBinPath}BaseAnimationLayer{0}{controller.name}(OptimizedCopy).controller";
+            optimizedControllers[0] = AnimatorOptimizer.Run(controller, layerCopyPaths[0], fxLayerMap, fxLayersToMerge, fxLayersToDestroy, constantAnimatedValuesToAdd.Select(kvp => (kvp.Key, kvp.Value)).ToList());
+            optimizedControllers[0].name = $"BaseAnimationLayer{0}{controller.name}(OptimizedCopy)";
+            var animatorOverrideController = new AnimatorOverrideController(optimizedControllers[0]);
+            animatorOverrideController.name = optimizedControllers[0].name;
+            CreateUniqueAsset(animatorOverrideController, animatorOverrideController.name);
+            avDescriptor.overrides = animatorOverrideController;
         }
-        for (int i = 0; i < avDescriptor.specialAnimationLayers.Length; i++)
-        {
-            var controller = avDescriptor.specialAnimationLayers[i].animatorController as AnimatorController;
-            if (controller == null)
-                continue;
-            var index = i + avDescriptor.baseAnimationLayers.Length;
-            layerCopyPaths[index] = $"{trashBinPath}SpecialAnimationLayer{index}{controller.name}(OptimizedCopy).controller";
-            optimizedControllers[index] = AnimatorOptimizer.Copy(controller, layerCopyPaths[index], fxLayerMap);
-            optimizedControllers[index].name = $"SpecialAnimationLayer{index}{controller.name}(OptimizedCopy)";
-            avDescriptor.specialAnimationLayers[i].animatorController = optimizedControllers[index];
-        }
+
         Profiler.EndSection();
 
         var animations = new HashSet<AnimationClip>();
@@ -1675,7 +1910,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             fixedMotions[clip] = FixAnimationClipPaths(clip);
         }
-        
+
         for (int i = 0; i < optimizedControllers.Length; i++)
         {
             var newController = optimizedControllers[i];
@@ -1697,19 +1932,25 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     syncedLayer.SetOverrideMotion(stateMotionPair.state, FixMotion(stateMotionPair.motion, fixedMotions, layerCopyPaths[i]));
                 }
             }
+
             if (syncedLayerIndices.Length > 0)
             {
                 newController.layers = layers;
             }
 
-            if (DeleteUnusedGameObjects) {
+            if (DeleteUnusedGameObjects)
+            {
                 var playAudioType = Type.GetType("VRC.SDKBase.VRC_AnimatorPlayAudio, VRCSDKBase");
-                if (playAudioType != null) {
+                if (playAudioType != null)
+                {
                     var pathField = playAudioType.GetField("SourcePath", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public);
-                    foreach (var behaviour in newController.layers.SelectMany(layer => layer.stateMachine.EnumerateAllBehaviours())) {
-                        if (playAudioType.IsAssignableFrom(behaviour.GetType())) {
+                    foreach (var behaviour in newController.layers.SelectMany(layer => layer.stateMachine.EnumerateAllBehaviours()))
+                    {
+                        if (playAudioType.IsAssignableFrom(behaviour.GetType()))
+                        {
                             var path = (string)pathField.GetValue(behaviour) ?? "";
-                            if (transformFromOldPath.TryGetValue(path, out var transform) && transform != null) {
+                            if (transformFromOldPath.TryGetValue(path, out var transform) && transform != null)
+                            {
                                 pathField.SetValue(behaviour, GetPathToRoot(transform));
                             }
                         }
@@ -1717,6 +1958,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         Profiler.StartSection("AssetDatabase.SaveAssets()");
         AssetDatabase.SaveAssets();
         Profiler.EndSection();
@@ -1738,6 +1980,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 {
                     result.Add(($"{binding.path}.{binding.propertyName}", binding.type));
                 }
+
                 bindings = AnimationUtility.GetObjectReferenceCurveBindings(clip);
                 foreach (var binding in bindings)
                 {
@@ -1745,10 +1988,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         return result;
     }
 
     private List<List<string>> cache_AnalyzeFXLayerMergeAbility;
+
     public List<List<string>> AnalyzeFXLayerMergeAbility()
     {
         if (cache_AnalyzeFXLayerMergeAbility != null)
@@ -1756,36 +2001,11 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         var fxLayer = GetFXLayer();
         if (fxLayer == null)
             return new List<List<string>>();
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = GetComponent<CVRAvatar>();
 
         var fxLayerLayers = GetFXLayerLayers();
         var errorMessages = fxLayerLayers.Select(layer => new List<string>()).ToList();
 
-        for (int i = 0; i < avDescriptor.baseAnimationLayers.Length; i++)
-        {
-            var controller = avDescriptor.baseAnimationLayers[i].animatorController as AnimatorController;
-            if (controller == null)
-                continue;
-            var controllerLayers = controller.layers;
-            for (int j = 0; j < controllerLayers.Length; j++)
-            {
-                var layer = controllerLayers[j];
-                var stateMachine = layer.stateMachine;
-                if (stateMachine == null)
-                    continue;
-                foreach (var behaviour in stateMachine.EnumerateAllBehaviours())
-                {
-                    if (behaviour is VRCAnimatorLayerControl layerControl)
-                    {
-                        if (layerControl.layer <= errorMessages.Count && layerControl.playable == BlendableLayer.FX)
-                        {
-                            var playableName = new string[] { "Base", "Additive", "Gesture", "Action", "FX" }[i];
-                            errorMessages[layerControl.layer].Add($"layer control from {playableName} {j} {layer.name}");
-                        }
-                    }
-                }
-            }
-        }
 
         var fxLayerBindings = fxLayerLayers.Select(layer => GetAllCurveBindings(layer.stateMachine)).ToList();
         var uselessLayers = FindUselessFXLayers();
@@ -1793,12 +2013,17 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         var intParams = new HashSet<string>(fxLayerParameters.Where(p => p.type == AnimatorControllerParameterType.Int).Select(p => p.name));
         var intParamsWithNotEqualConditions = new HashSet<string>();
 
-        for (int i = 0; i < fxLayerLayers.Length; i++) {
-            if (uselessLayers.Contains(i)) {
+        for (int i = 0; i < fxLayerLayers.Length; i++)
+        {
+            if (uselessLayers.Contains(i))
+            {
                 continue;
             }
-            foreach (var condition in fxLayerLayers[i].stateMachine.EnumerateAllTransitions().SelectMany(t => t.conditions)) {
-                if (condition.mode == AnimatorConditionMode.NotEqual && intParams.Contains(condition.parameter)) {
+
+            foreach (var condition in fxLayerLayers[i].stateMachine.EnumerateAllTransitions().SelectMany(t => t.conditions))
+            {
+                if (condition.mode == AnimatorConditionMode.NotEqual && intParams.Contains(condition.parameter))
+                {
                     intParamsWithNotEqualConditions.Add(condition.parameter);
                 }
             }
@@ -1811,11 +2036,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 errorMessages[i].Add("useless");
                 continue;
             }
+
             if (i <= 2 && MMDCompatibility)
             {
                 errorMessages[i].Add("MMD compatibility requires the first 3 layers to be kept as is");
                 continue;
             }
+
             var layer = fxLayerLayers[i];
             if (layer.syncedLayerIndex != -1)
             {
@@ -1824,28 +2051,34 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 {
                     errorMessages[layer.syncedLayerIndex].Insert(0, $"layer {i} is synced with this layer");
                 }
+
                 continue;
             }
+
             var stateMachine = layer.stateMachine;
             if (stateMachine == null)
             {
                 errorMessages[i].Add("no state machine");
                 continue;
             }
+
             if (stateMachine.stateMachines.Length != 0)
             {
                 errorMessages[i].Add($"{stateMachine.stateMachines.Length} sub state machines");
                 continue;
             }
+
             if (stateMachine.EnumerateAllBehaviours().Any())
             {
                 errorMessages[i].Add($"has state machine behaviours");
                 continue;
             }
+
             if (layer.defaultWeight != 1)
             {
                 errorMessages[i].Add($"default weight {layer.defaultWeight}");
             }
+
             var states = stateMachine.states;
             if (states.Length == 0)
             {
@@ -1853,59 +2086,82 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 continue;
             }
 
-            bool IsStateConvertableToAnimationOrBlendTree(AnimatorState state) {
-                if (state.motion == null) {
+            bool IsStateConvertableToAnimationOrBlendTree(AnimatorState state)
+            {
+                if (state.motion == null)
+                {
                     errorMessages[i].Add($"{state.name} has no motion");
                     return false;
                 }
-                if (state.motion is AnimationClip clip) {
-                    if (state.timeParameterActive) {
-                        if (!CombineApproximateMotionTimeAnimations) {
+
+                if (state.motion is AnimationClip clip)
+                {
+                    if (state.timeParameterActive)
+                    {
+                        if (!CombineApproximateMotionTimeAnimations)
+                        {
                             errorMessages[i].Add($"{state.name} has motion time and motion time combination is disabled");
                             return false;
                         }
-                    } else {
+                    }
+                    else
+                    {
                         // check if all curves are constant
                         var bindings = AnimationUtility.GetCurveBindings(clip);
-                        foreach (var binding in bindings) {
+                        foreach (var binding in bindings)
+                        {
                             var curve = AnimationUtility.GetEditorCurve(clip, binding);
                             if (curve.keys.Length <= 1)
                                 continue;
                             var firstValue = curve.keys[0].value;
-                            for (int j = 1; j < curve.keys.Length; j++) {
-                                if (curve.keys[j].value != firstValue) {
+                            for (int j = 1; j < curve.keys.Length; j++)
+                            {
+                                if (curve.keys[j].value != firstValue)
+                                {
                                     errorMessages[i].Add($"{state.name} has non-constant curve for {binding.propertyName}");
                                     return false;
                                 }
                             }
                         }
                     }
-                    if (AnimationUtility.GetObjectReferenceCurveBindings(clip).Any()) {
+
+                    if (AnimationUtility.GetObjectReferenceCurveBindings(clip).Any())
+                    {
                         errorMessages[i].Add($"{state.name} has object reference curves");
                         return false;
                     }
+
                     return true;
                 }
-                if (state.motion is BlendTree blendTree) {
-                    if (state.timeParameterActive) {
+
+                if (state.motion is BlendTree blendTree)
+                {
+                    if (state.timeParameterActive)
+                    {
                         errorMessages[i].Add($"{state.name} is blend tree and has motion time");
                         return false;
                     }
-                    if (!state.writeDefaultValues && blendTree.blendType == BlendTreeType.Direct) {
+
+                    if (!state.writeDefaultValues && blendTree.blendType == BlendTreeType.Direct)
+                    {
                         errorMessages[i].Add($"{state.name} is direct blend tree and does not have write defaults");
                         return false;
                     }
+
                     return true;
                 }
+
                 errorMessages[i].Add($"{state.name} is not null, animation clip or blend tree ???");
                 return false;
             }
 
-            HashSet<EditorCurveBinding> GetAllMotionBindings(AnimatorState state) {
+            HashSet<EditorCurveBinding> GetAllMotionBindings(AnimatorState state)
+            {
                 return new HashSet<EditorCurveBinding>(state.motion.EnumerateAllClips().SelectMany(c => AnimationUtility.GetCurveBindings(c)));
             }
 
-            if (states.Length == 1) {
+            if (states.Length == 1)
+            {
                 var state = states[0].state;
                 if (!IsStateConvertableToAnimationOrBlendTree(state))
                     continue;
@@ -1914,206 +2170,285 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
             var param = states.SelectMany(s => s.state.transitions).Concat(stateMachine.anyStateTransitions).SelectMany(t => t.conditions).Select(c => c.parameter).Distinct().ToList();
             var paramLookup = param.ToDictionary(p => p, p => fxLayerParameters.FirstOrDefault(p2 => p2.name == p));
-            if (paramLookup.Values.Any(p => p == null)) {
+            if (paramLookup.Values.Any(p => p == null))
+            {
                 errorMessages[i].Add($"didn't find parameter {paramLookup.First(p => p.Value == null).Key}");
                 continue;
             }
 
-            if (states.Length == 2) {
+            if (states.Length == 2)
+            {
                 int singleTransitionStateIndex = System.Array.FindIndex(states, s => s.state.transitions.Length == 1);
-                if (singleTransitionStateIndex == -1) {
+                if (singleTransitionStateIndex == -1)
+                {
                     errorMessages[i].Add($"no single transition state");
                     continue;
                 }
+
                 var orState = states[singleTransitionStateIndex].state;
                 var andState = states[1 - singleTransitionStateIndex].state;
-                if (orState.transitions[0].conditions.Length != andState.transitions.Length) {
+                if (orState.transitions[0].conditions.Length != andState.transitions.Length)
+                {
                     errorMessages[i].Add($"or state has {orState.transitions[0].conditions.Length} conditions but and state has {andState.transitions.Length} transitions");
                     continue;
                 }
-                if (andState.transitions.Length == 0) {
+
+                if (andState.transitions.Length == 0)
+                {
                     errorMessages[i].Add($"and state has no transitions");
                     continue;
                 }
-                if (andState.transitions.Any(t => t.conditions.Length != 1)) {
+
+                if (andState.transitions.Any(t => t.conditions.Length != 1))
+                {
                     errorMessages[i].Add($"a and state transition has multiple conditions");
                     continue;
                 }
+
                 bool conditionError = false;
-                foreach (var condition in orState.transitions[0].conditions) {
-                    if (condition.mode == AnimatorConditionMode.Equals || condition.mode == AnimatorConditionMode.NotEqual) {
+                foreach (var condition in orState.transitions[0].conditions)
+                {
+                    if (condition.mode == AnimatorConditionMode.Equals || condition.mode == AnimatorConditionMode.NotEqual)
+                    {
                         errorMessages[i].Add($"a transition condition mode is {condition.mode}");
                         conditionError = true;
                         break;
                     }
-                    if (intParamsWithNotEqualConditions.Contains(condition.parameter)) {
+
+                    if (intParamsWithNotEqualConditions.Contains(condition.parameter))
+                    {
                         errorMessages[i].Add($"parameter {condition.parameter} has a not equal condition somewhere");
                         conditionError = true;
                         break;
                     }
+
                     var inverseConditionMode = condition.mode == AnimatorConditionMode.If ? AnimatorConditionMode.IfNot : AnimatorConditionMode.If;
                     if (condition.mode == AnimatorConditionMode.Greater)
                         inverseConditionMode = AnimatorConditionMode.Less;
                     if (condition.mode == AnimatorConditionMode.Less)
                         inverseConditionMode = AnimatorConditionMode.Greater;
                     if ((condition.mode == AnimatorConditionMode.If || condition.mode == AnimatorConditionMode.IfNot)
-                        && !andState.transitions.Any(t => t.conditions.Any(c => c.parameter == condition.parameter && c.mode == inverseConditionMode))) {
+                        && !andState.transitions.Any(t => t.conditions.Any(c => c.parameter == condition.parameter && c.mode == inverseConditionMode)))
+                    {
                         errorMessages[i].Add($"condition with parameter {condition.parameter} has no inverse transition");
                         conditionError = true;
                         break;
                     }
-                    if (paramLookup[condition.parameter].type == AnimatorControllerParameterType.Float) {
+
+                    if (paramLookup[condition.parameter].type == AnimatorControllerParameterType.Float)
+                    {
                         errorMessages[i].Add($"parameter {condition.parameter} is float");
                         conditionError = true;
                         break;
                     }
+
                     bool isInt = paramLookup[condition.parameter].type == AnimatorControllerParameterType.Int;
                     float inverseThreshold = condition.threshold + (isInt ? (condition.mode == AnimatorConditionMode.Greater ? 1 : -1) : 0);
                     if ((condition.mode == AnimatorConditionMode.Greater || condition.mode == AnimatorConditionMode.Less)
-                        && !andState.transitions.Any(t => t.conditions.Any(c => c.parameter == condition.parameter && c.mode == inverseConditionMode && c.threshold == inverseThreshold))) {
+                        && !andState.transitions.Any(t => t.conditions.Any(c => c.parameter == condition.parameter && c.mode == inverseConditionMode && c.threshold == inverseThreshold)))
+                    {
                         errorMessages[i].Add($"condition with parameter {condition.parameter} has no inverse transition");
                         conditionError = true;
                         break;
                     }
                 }
-                if (conditionError) {
+
+                if (conditionError)
+                {
                     continue;
                 }
 
                 bool reliesOnWriteDefaults = false;
-                for (int j = 0; j < 2; j++) {
+                for (int j = 0; j < 2; j++)
+                {
                     var state = states[j].state;
                     var otherState = states[1 - j].state;
-                    if (state.transitions.Any(t => t.destinationState != otherState)) {
+                    if (state.transitions.Any(t => t.destinationState != otherState))
+                    {
                         errorMessages[i].Add($"{state} transition destination state is not the other state");
                         break;
                     }
-                    if (state.transitions.Any(t => t.hasExitTime && t.exitTime != 0.0f)) {
+
+                    if (state.transitions.Any(t => t.hasExitTime && t.exitTime != 0.0f))
+                    {
                         errorMessages[i].Add($"{state} transition has exit time");
                         break;
                     }
-                    if (AnimatorOptimizer.IsNullOrEmpty(state.motion)) {
-                        if (AnimatorOptimizer.IsNullOrEmpty(otherState.motion)) {
+
+                    if (AnimatorOptimizer.IsNullOrEmpty(state.motion))
+                    {
+                        if (AnimatorOptimizer.IsNullOrEmpty(otherState.motion))
+                        {
                             errorMessages[i].Add($"both states have no motion or are empty clips");
                             break;
-                        } else if (!(otherState.motion is AnimationClip)) {
+                        }
+                        else if (!(otherState.motion is AnimationClip))
+                        {
                             errorMessages[i].Add($"state {j} has no motion or an empty clip but {1 - j} has non animation clip motion");
                             break;
-                        } else if (!otherState.writeDefaultValues || !state.writeDefaultValues) {
+                        }
+                        else if (!otherState.writeDefaultValues || !state.writeDefaultValues)
+                        {
                             errorMessages[i].Add($"state {j} has no motion or an empty clip but states do not have write defaults");
                             break;
-                        } else {
+                        }
+                        else
+                        {
                             reliesOnWriteDefaults = true;
                         }
+
                         continue;
-                    } else if (!IsStateConvertableToAnimationOrBlendTree(state)) {
+                    }
+                    else if (!IsStateConvertableToAnimationOrBlendTree(state))
+                    {
                         break;
                     }
                 }
+
                 bool onlyBoolBindings = true;
-                foreach (var binding in fxLayerBindings[i]) {
-                    if (!binding.path.EndsWith("m_Enabled") && !binding.path.EndsWith("m_IsActive")) {
+                foreach (var binding in fxLayerBindings[i])
+                {
+                    if (!binding.path.EndsWith("m_Enabled") && !binding.path.EndsWith("m_IsActive"))
+                    {
                         onlyBoolBindings = false;
                         break;
                     }
                 }
-                if (!reliesOnWriteDefaults) {
+
+                if (!reliesOnWriteDefaults)
+                {
                     var bindings0 = GetAllMotionBindings(states[0].state);
                     var bindings1 = GetAllMotionBindings(states[1].state);
-                    if (!bindings1.SetEquals(bindings0)) {
+                    if (!bindings1.SetEquals(bindings0))
+                    {
                         bindings1.Except(bindings0).Concat(bindings0.Except(bindings1)).ToList()
                             .ForEach(b => errorMessages[i].Add($"{b.path}/{b.propertyName} is not animated in both states"));
                         continue;
                     }
                 }
-                if (reliesOnWriteDefaults && !onlyBoolBindings) {
+
+                if (reliesOnWriteDefaults && !onlyBoolBindings)
+                {
                     errorMessages[i].Add($"relies on write defaults and animates something other than m_Enabled/m_IsActive");
                 }
-                if (states.Any(s => s.state.transitions.Any(t => t.duration != 0.0f)) && !onlyBoolBindings) {
+
+                if (states.Any(s => s.state.transitions.Any(t => t.duration != 0.0f)) && !onlyBoolBindings)
+                {
                     errorMessages[i].Add($"transition has non 0 duration and animates something other than m_Enabled/m_IsActive");
                 }
+
                 errorMessages[i].Add($"toggle");
             }
 
-            if (states.Length > 2) {
-                if (paramLookup.Count != 1 || (paramLookup.Count == 1 && paramLookup.First().Value.type != AnimatorControllerParameterType.Int)) {
+            if (states.Length > 2)
+            {
+                if (paramLookup.Count != 1 || (paramLookup.Count == 1 && paramLookup.First().Value.type != AnimatorControllerParameterType.Int))
+                {
                     errorMessages[i].Add($"more than 2 states and not a single int parameter");
                     continue;
                 }
-                if (states.Any(s => s.state.transitions.Length != 0)) {
+
+                if (states.Any(s => s.state.transitions.Length != 0))
+                {
                     errorMessages[i].Add($"more than 2 states and a state has transitions");
                     continue;
                 }
-                if (intParamsWithNotEqualConditions.Contains(paramLookup.First().Key)) {
+
+                if (intParamsWithNotEqualConditions.Contains(paramLookup.First().Key))
+                {
                     errorMessages[i].Add($"parameter {paramLookup.First().Key} has a not equal condition somewhere");
                     continue;
                 }
-                if (stateMachine.anyStateTransitions.Length != states.Length) {
+
+                if (stateMachine.anyStateTransitions.Length != states.Length)
+                {
                     errorMessages[i].Add($"any state transitions length is not the same as states length");
                     continue;
                 }
-                if (stateMachine.anyStateTransitions.Any(t => t.conditions.Length != 1)) {
+
+                if (stateMachine.anyStateTransitions.Any(t => t.conditions.Length != 1))
+                {
                     errorMessages[i].Add($"a transition has multiple conditions");
                     continue;
                 }
-                if (stateMachine.anyStateTransitions.Any(t => (t.hasExitTime && t.exitTime != 0.0f) || t.duration != 0.0f)) {
+
+                if (stateMachine.anyStateTransitions.Any(t => (t.hasExitTime && t.exitTime != 0.0f) || t.duration != 0.0f))
+                {
                     errorMessages[i].Add($"a transition has non 0 exit time or duration");
                     continue;
                 }
+
                 var thresholdsNeeded = Enumerable.Range(0, states.Length).Select(number => (float)number).ToList();
-                if (thresholdsNeeded.Any(t => !stateMachine.anyStateTransitions.Any(tr => tr.conditions[0].threshold == t && tr.conditions[0].mode == AnimatorConditionMode.Equals))) {
+                if (thresholdsNeeded.Any(t => !stateMachine.anyStateTransitions.Any(tr => tr.conditions[0].threshold == t && tr.conditions[0].mode == AnimatorConditionMode.Equals)))
+                {
                     errorMessages[i].Add($"missing some transition with correct threshold and condition mode");
                     continue;
                 }
-                if (states.Any(s => s.state.motion == null)) {
+
+                if (states.Any(s => s.state.motion == null))
+                {
                     errorMessages[i].Add($"a state has no motion");
                     continue;
                 }
-                if (states.Any(s => !IsStateConvertableToAnimationOrBlendTree(s.state))) {
+
+                if (states.Any(s => !IsStateConvertableToAnimationOrBlendTree(s.state)))
+                {
                     continue;
                 }
+
                 var firstBindings = GetAllMotionBindings(states[0].state);
                 bool hadError = false;
-                for (int j = 1; j < states.Length; j++) {
+                for (int j = 1; j < states.Length; j++)
+                {
                     var bindings = GetAllMotionBindings(states[j].state);
-                    if (!bindings.SetEquals(firstBindings)) {
+                    if (!bindings.SetEquals(firstBindings))
+                    {
                         bindings.Except(firstBindings).Concat(firstBindings.Except(bindings)).ToList()
                             .ForEach(b => errorMessages[i].Add($"{b.path}/{b.propertyName} is not animated in all states"));
                         hadError = true;
                         break;
                     }
                 }
-                if (hadError) {
+
+                if (hadError)
+                {
                     continue;
                 }
+
                 errorMessages[i].Add($"multi toggle");
             }
 
-            for (int j = 0; j < fxLayerLayers.Length; j++) {
+            for (int j = 0; j < fxLayerLayers.Length; j++)
+            {
                 if (i == j || uselessLayers.Contains(j))
                     continue;
-                foreach (var binding in fxLayerBindings[i]) {
-                    if (fxLayerBindings[j].Contains(binding)) {
+                foreach (var binding in fxLayerBindings[i])
+                {
+                    if (fxLayerBindings[j].Contains(binding))
+                    {
                         errorMessages[i].Add($"{binding.path} is used in {j} {fxLayerLayers[j].name}");
                     }
                 }
             }
         }
+
         for (int i = 0; i < errorMessages.Count; i++)
         {
             errorMessages[i] = errorMessages[i].Distinct().ToList();
         }
+
         return cache_AnalyzeFXLayerMergeAbility = errorMessages;
     }
 
     public bool IsMergeableFXLayer(int layerIndex)
     {
         var errors = AnalyzeFXLayerMergeAbility();
-        var nonErrors = new HashSet<string>() {"toggle", "motion time", "useless", "blend tree", "multi toggle"};
+        var nonErrors = new HashSet<string>() { "toggle", "motion time", "useless", "blend tree", "multi toggle" };
         return layerIndex < errors.Count && errors[layerIndex].Count == 1 && nonErrors.Contains(errors[layerIndex][0]);
     }
 
     private HashSet<int> cache_FindUselessFXLayers = null;
+
     public HashSet<int> FindUselessFXLayers()
     {
         if (cache_FindUselessFXLayers != null)
@@ -2122,34 +2457,14 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         if (fxLayer == null || !OptimizeFXLayer)
             return new HashSet<int>();
         Profiler.StartSection("FindUselessFXLayers()");
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = GetComponent<CVRAvatar>();
 
         var isAffectedByLayerWeightControl = new HashSet<int>();
-
-        for (int i = 0; i < avDescriptor.baseAnimationLayers.Length; i++)
-        {
-            var controller = avDescriptor.baseAnimationLayers[i].animatorController as AnimatorController;
-            if (controller == null)
-                continue;
-            var controllerLayers = controller.layers;
-            for (int j = 0; j < controllerLayers.Length; j++)
-            {
-                var stateMachine = controllerLayers[j].stateMachine;
-                if (stateMachine == null)
-                    continue;
-                foreach (var behaviour in stateMachine.EnumerateAllBehaviours())
-                {
-                    if (behaviour is VRCAnimatorLayerControl layerControl && layerControl.playable == BlendableLayer.FX)
-                    {
-                        isAffectedByLayerWeightControl.Add(layerControl.layer);
-                    }
-                }
-            }
-        }
 
         var uselessLayers = new HashSet<int>();
 
         var possibleBindingTypes = new Dictionary<string, HashSet<string>>();
+
         bool IsPossibleBinding(EditorCurveBinding binding)
         {
             if (!possibleBindingTypes.TryGetValue(binding.path, out var possibleTypeNames))
@@ -2163,8 +2478,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     possibleTypeNames.UnionWith(transform.GetNonNullComponents().Select(c => c.GetType().FullName));
                     possibleTypeNames.Add(typeof(GameObject).FullName);
                 }
+
                 possibleBindingTypes[binding.path] = possibleTypeNames;
             }
+
             return possibleTypeNames.Contains(binding.type.FullName);
         }
 
@@ -2178,8 +2495,8 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (layer.syncedLayerIndex != -1)
                 continue;
             bool isNotFirstLayerOrLastNonUselessLayerCanBeFirst = i != 0 ||
-                (lastNonUselessLayer < fxLayerLayers.Length && fxLayerLayers[lastNonUselessLayer].avatarMask == layer.avatarMask
-                    && fxLayerLayers[lastNonUselessLayer].defaultWeight == 1 && !isAffectedByLayerWeightControl.Contains(lastNonUselessLayer));
+                                                                  (lastNonUselessLayer < fxLayerLayers.Length && fxLayerLayers[lastNonUselessLayer].avatarMask == layer.avatarMask
+                                                                                                              && fxLayerLayers[lastNonUselessLayer].defaultWeight == 1 && !isAffectedByLayerWeightControl.Contains(lastNonUselessLayer));
             var stateMachine = layer.stateMachine;
             if (stateMachine == null || (stateMachine.stateMachines.Length == 0 && stateMachine.states.Length == 0))
             {
@@ -2187,18 +2504,22 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 {
                     uselessLayers.Add(i);
                 }
+
                 continue;
             }
+
             if (i == 0 || stateMachine.EnumerateAllBehaviours().Any())
             {
                 lastNonUselessLayer = i;
                 continue;
             }
+
             if (layer.defaultWeight == 0 && !isAffectedByLayerWeightControl.Contains(i))
             {
                 uselessLayers.Add(i);
                 continue;
             }
+
             var layerBindings = stateMachine.EnumerateAllStates()
                 .SelectMany(s => s.motion == null ? new AnimationClip[0] : s.motion.EnumerateAllClips()).Distinct()
                 .SelectMany(c => AnimationUtility.GetCurveBindings(c).Concat(AnimationUtility.GetObjectReferenceCurveBindings(c)));
@@ -2207,8 +2528,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 uselessLayers.Add(i);
                 continue;
             }
+
             lastNonUselessLayer = i;
         }
+
         for (int i = 0; i < fxLayerLayers.Length; i++)
         {
             if (fxLayerLayers[i].syncedLayerIndex != -1)
@@ -2216,11 +2539,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 uselessLayers.Remove(fxLayerLayers[i].syncedLayerIndex);
             }
         }
+
         Profiler.EndSection();
         return cache_FindUselessFXLayers = uselessLayers;
     }
 
     private HashSet<AnimationClip> cache_GetAllUsedFXLayerAnimationClips = null;
+
     private HashSet<AnimationClip> GetAllUsedFXLayerAnimationClips()
     {
         if (cache_GetAllUsedFXLayerAnimationClips != null)
@@ -2244,10 +2569,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 usedClips.UnionWith(state.motion.EnumerateAllClips());
             }
         }
+
         return cache_GetAllUsedFXLayerAnimationClips = usedClips;
     }
 
     private bool? cache_DoesFXLayerUseWriteDefaults = null;
+
     public bool DoesFXLayerUseWriteDefaults()
     {
         if (cache_DoesFXLayerUseWriteDefaults != null)
@@ -2272,40 +2599,25 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         cache_DoesFXLayerUseWriteDefaults = false;
         return false;
     }
 
 
     private HashSet<AnimationClip> cache_GetAllUsedAnimationClips = null;
+
     private HashSet<AnimationClip> GetAllUsedAnimationClips()
     {
         if (cache_GetAllUsedAnimationClips != null)
             return cache_GetAllUsedAnimationClips;
         var usedClips = new HashSet<AnimationClip>();
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
-        if (avDescriptor == null)
-            return usedClips;
-        var fxLayer = GetFXLayer();
-        foreach (var layer in avDescriptor.baseAnimationLayers)
-        {
-            var controller = layer.animatorController as AnimatorController;
-            if (controller == null || controller == fxLayer)
-                continue;
-            usedClips.UnionWith(controller.animationClips);
-        }
-        foreach (var layer in avDescriptor.specialAnimationLayers)
-        {
-            var controller = layer.animatorController as AnimatorController;
-            if (controller == null)
-                continue;
-            usedClips.UnionWith(controller.animationClips);
-        }
         usedClips.UnionWith(GetAllUsedFXLayerAnimationClips());
         return cache_GetAllUsedAnimationClips = usedClips;
     }
 
     private HashSet<EditorCurveBinding> cache_GetAllUsedFXLayerCurveBindings = null;
+
     private HashSet<EditorCurveBinding> GetAllUsedFXLayerCurveBindings()
     {
         if (cache_GetAllUsedFXLayerCurveBindings != null)
@@ -2316,164 +2628,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             result.UnionWith(AnimationUtility.GetCurveBindings(clip));
             result.UnionWith(AnimationUtility.GetObjectReferenceCurveBindings(clip));
         }
+
         return cache_GetAllUsedFXLayerCurveBindings = result;
     }
 
-    private Dictionary<VRCPhysBoneBase, HashSet<Object>> cache_FindAllPhysBoneDependencies = null;
-    public Dictionary<VRCPhysBoneBase, HashSet<Object>> FindAllPhysBoneDependencies()
-    {
-        if (cache_FindAllPhysBoneDependencies != null)
-            return cache_FindAllPhysBoneDependencies;
-        var result = new Dictionary<VRCPhysBoneBase, HashSet<Object>>();
-        var physBonePath = new Dictionary<string, VRCPhysBoneBase>();
-        var physBones = GetComponentsInChildren<VRCPhysBoneBase>(true);
-        foreach (var physBone in physBones)
-        {
-            result.Add(physBone, new HashSet<Object>());
-            physBonePath[GetPathToRoot(physBone)] = physBone;
-        }
-        var parameterSuffixes = new string[] { "_IsGrabbed", "_IsPosed", "_Angle", "_Stretch", "_Squish" };
-        foreach (var controller in GetComponent<VRCAvatarDescriptor>().baseAnimationLayers.Select(l => l.animatorController as AnimatorController).Where(c => c != null))
-        {
-            var parameterNames = new HashSet<string>(controller.parameters.Select(p => p.name));
-            foreach (var physBone in physBones)
-            {
-                if (parameterSuffixes.Any(s => parameterNames.Contains(physBone.parameter + s)))
-                {
-                    result[physBone].Add(controller);
-                }
-            }
-        }
-        foreach (var clip in GetAllUsedAnimationClips())
-        {
-            foreach (var binding in AnimationUtility.GetCurveBindings(clip))
-            {
-                if (binding.propertyName == "m_Enabled" && typeof(VRCPhysBoneBase).IsAssignableFrom(binding.type) && physBonePath.TryGetValue(binding.path, out var physBone))
-                {
-                    result[physBone].Add(clip);
-                }
-            }
-        }
-        var transformToDependency = new Dictionary<Transform, HashSet<Object>>();
-        void AddDependency(Transform t, Object obj)
-        {
-            if (t == null)
-                return;
-            if (!transformToDependency.TryGetValue(t, out var dependencies))
-            {
-                transformToDependency[t] = dependencies = new HashSet<Object>();
-            }
-            dependencies.Add(obj);
-        }
-        foreach (var skinnedMesh in GetComponentsInChildren<SkinnedMeshRenderer>(true))
-        {
-            if (skinnedMesh.bones.Length == 0)
-            {
-                var root = skinnedMesh.rootBone != null ? skinnedMesh.rootBone : skinnedMesh.transform;
-                AddDependency(skinnedMesh.rootBone, skinnedMesh);
-                continue;
-            }
-            if (skinnedMesh.sharedMesh == null)
-                continue;
-            var meshBones = skinnedMesh.bones;
-            var usedBoneIDs = new bool[meshBones.Length];
-            var boneWeights = skinnedMesh.sharedMesh.boneWeights;
-            int outOfRangeBoneCount = 0;
-            void MarkUsedBone(int boneIndex) {
-                if (boneIndex < 0 || boneIndex >= meshBones.Length) {
-                    outOfRangeBoneCount++;
-                    return;
-                }
-                usedBoneIDs[boneIndex] = true;
-            }
-            for (int i = 0; i < boneWeights.Length; i++)
-            {
-                MarkUsedBone(boneWeights[i].boneIndex0);
-                if (boneWeights[i].weight1 > 0) {
-                    MarkUsedBone(boneWeights[i].boneIndex1);
-                    if (boneWeights[i].weight2 > 0) {
-                        MarkUsedBone(boneWeights[i].boneIndex2);
-                        if (boneWeights[i].weight3 > 0) {
-                            MarkUsedBone(boneWeights[i].boneIndex3);
-                        }
-                    }
-                }
-            }
-            for (int i = 0; i < usedBoneIDs.Length; i++)
-            {
-                if (usedBoneIDs[i])
-                {
-                    AddDependency(meshBones[i], skinnedMesh);
-                }
-            }
-            if (outOfRangeBoneCount > 0)
-            {
-                Debug.LogWarning($"Skinned mesh renderer {GetPathToRoot(skinnedMesh)} has {outOfRangeBoneCount} out of range bone indices");
-            }
-        }
-        foreach (var behavior in GetComponentsInChildren<Behaviour>(true)
-            .Where(b => b != null && (b.GetType().Name.Contains("Constraint") || b.GetType().FullName.StartsWithSimple("RootMotion.FinalIK"))))
-        {
-            foreach (var t in FindReferencedTransforms(behavior))
-            {
-                AddDependency(t, behavior);
-            }
-        }
-        foreach (var skinnedRenderer in GetComponentsInChildren<SkinnedMeshRenderer>(true))
-        {
-            AddDependency(skinnedRenderer.rootBone, skinnedRenderer);
-        }
-        foreach (var renderer in GetComponentsInChildren<Renderer>(true))
-        {
-            AddDependency(renderer.probeAnchor, renderer);
-            AddDependency(renderer.transform, renderer);
-        }
-        foreach (var contact in GetComponentsInChildren<ContactBase>(true))
-        {
-            AddDependency(contact.GetRootTransform(), contact);
-        }
-        foreach (var physBone in physBones)
-        {
-            var root = physBone.GetRootTransform();
-            foreach (Transform current in root.GetAllDescendants().Concat(new Transform[] { root }))
-            {
-                if (transformToDependency.TryGetValue(current, out var dependencies))
-                {
-                    result[physBone].UnionWith(dependencies);
-                }
-                result[physBone].UnionWith(current.GetNonNullComponents().Where(c => c != physBone && !(c is Transform)));
-            }
-        }
-
-        return cache_FindAllPhysBoneDependencies = result;
-    }
-
-    public Dictionary<string, List<string>> FindAllPhysBonesToDisable()
-    {
-        var result = new Dictionary<string, List<string>>();
-        if (!DisablePhysBonesWhenUnused)
-            return result;
-        var physBoneDependencies = FindAllPhysBoneDependencies();
-        foreach(var dependencies in physBoneDependencies.Values)
-        {
-            dependencies.RemoveWhere(o => o == null);
-        }
-        foreach(var entry in physBoneDependencies)
-        {
-            if (entry.Key != null && entry.Value.Count(o => !(o is AnimatorController)) == 1 && entry.Value.First(o => !(o is AnimatorController)) is SkinnedMeshRenderer target)
-            {
-                var targetPath = GetPathToRoot(target);
-                if (!result.TryGetValue(targetPath, out var physBones))
-                {
-                    result[targetPath] = physBones = new List<string>();
-                }
-                physBones.Add(GetPathToRoot(entry.Key));
-            }
-        }
-        return result;
-    }
-
     private Dictionary<(string path, int index), HashSet<Material>> cache_FindAllMaterialSwapMaterials;
+
     public Dictionary<(string path, int index), HashSet<Material>> FindAllMaterialSwapMaterials()
     {
         if (cache_FindAllMaterialSwapMaterials != null)
@@ -2496,9 +2656,11 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 {
                     result[index] = materials = new HashSet<Material>();
                 }
+
                 materials.UnionWith(curveMaterials);
             }
         }
+
         return cache_FindAllMaterialSwapMaterials = result;
     }
 
@@ -2519,16 +2681,18 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 meshIndex = currentMergedMeshes.FindIndex(list => list.Contains(entry.Key.path));
                 targetPath = currentMergedMeshes[0][0];
             }
+
             if (!optimizedSlotSwapMaterials.TryGetValue(entry.Key, out var optimizedMaterials))
             {
                 optimizedSlotSwapMaterials[entry.Key] = optimizedMaterials = new Dictionary<Material, Material>();
             }
+
             foreach (var material in entry.Value)
             {
                 if (!optimizedMaterials.TryGetValue(material, out var optimizedMaterial))
                 {
                     DisplayProgressBar("Optimizing swap material: " + material.name);
-                    var matWrapper = new List<List<(Material, List<string>)>>() { new List<(Material, List<string>)>() { (material, new List<string> { entry.Key.path } ) } };
+                    var matWrapper = new List<List<(Material, List<string>)>>() { new List<(Material, List<string>)>() { (material, new List<string> { entry.Key.path }) } };
                     var mergedMeshIndexWrapper = new List<List<int>>() { new List<int>() { meshIndex } };
                     optimizedMaterials[material] = CreateOptimizedMaterials(matWrapper, mergedMeshCount, targetPath, mergedMeshIndexWrapper)[0];
                 }
@@ -2544,14 +2708,15 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
     public AnimatorController GetFXLayer()
     {
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = GetComponent<CVRAvatar>();
         var baseLayerCount = IsHumanoid() ? 5 : 3;
-        if (avDescriptor == null || avDescriptor.baseAnimationLayers.Length != baseLayerCount)
+        if (avDescriptor == null)
             return null;
-        return avDescriptor.baseAnimationLayers[baseLayerCount - 1].animatorController as AnimatorController;
+        return avDescriptor.overrides.runtimeAnimatorController as AnimatorController;
     }
 
     private AnimatorControllerLayer[] cache_GetFXLayerLayers = null;
+
     public AnimatorControllerLayer[] GetFXLayerLayers()
     {
         if (cache_GetFXLayerLayers != null)
@@ -2562,42 +2727,65 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
     public void CalculateUsedBlendShapePaths()
     {
+        // Components that have blendshapes are CVRAvatar and CVRFaceTracking
+        // CVRAvatar has visemes, eyes look and eyelids blendshapes
+        // CVRFaceTracking has face tracking blendshapes
         usedBlendShapes.Clear();
         blendShapesToBake.Clear();
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = GetComponent<CVRAvatar>();
         if (avDescriptor != null)
         {
-            if (avDescriptor.lipSync == VRC.SDKBase.VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShape
-                && avDescriptor.VisemeSkinnedMesh != null)
+            if (avDescriptor.visemeMode == ABI.CCK.Components.CVRAvatar.CVRAvatarVisemeMode.Visemes
+                && avDescriptor.bodyMesh != null)
             {
-                var meshRenderer = avDescriptor.VisemeSkinnedMesh;
+                var meshRenderer = avDescriptor.bodyMesh;
                 string path = GetPathToRoot(meshRenderer) + "/blendShape.";
-                foreach (var blendShapeName in avDescriptor.VisemeBlendShapes)
+                foreach (var blendShapeName in avDescriptor.visemeBlendshapes)
                 {
                     usedBlendShapes.Add(path + blendShapeName);
                 }
             }
-            if (avDescriptor.lipSync == VRC.SDKBase.VRC_AvatarDescriptor.LipSyncStyle.JawFlapBlendShape
-                && avDescriptor.VisemeSkinnedMesh != null)
+
+            if (avDescriptor.eyeMovementInfo.type == ABI.CCK.Components.CVRAvatar.CVRAvatarEyeLookMode.Blendshape)
             {
-                var meshRenderer = avDescriptor.VisemeSkinnedMesh;
-                string path = GetPathToRoot(meshRenderer) + "/blendShape.";
-                usedBlendShapes.Add(path + avDescriptor.MouthOpenBlendShapeName);
-            }
-            if (avDescriptor.customEyeLookSettings.eyelidType == VRCAvatarDescriptor.EyelidType.Blendshapes
-                && avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh != null
-                && avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh.sharedMesh != null)
-            {
-                var meshRenderer = avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh;
-                string path = GetPathToRoot(meshRenderer) + "/blendShape.";
-                foreach (var blendShapeID in avDescriptor.customEyeLookSettings.eyelidsBlendshapes)
+                foreach (var eye in avDescriptor.eyeMovementInfo.eyes)
                 {
-                    if (blendShapeID >= 0 && blendShapeID < meshRenderer.sharedMesh.blendShapeCount)
-                    {
-                        usedBlendShapes.Add(path + meshRenderer.sharedMesh.GetBlendShapeName(blendShapeID));
-                    }
+                    if (eye == null
+                        || eye.eyeSkinnedMeshRenderer == null
+                        || eye.eyeSkinnedMeshRenderer.sharedMesh == null)
+                        continue;
+                    string path = GetPathToRoot(eye.eyeSkinnedMeshRenderer) + "/blendShape.";
+                    if (!string.IsNullOrEmpty(eye.eyeBlendShapeUp))
+                        usedBlendShapes.Add(path + eye.eyeBlendShapeUp);
+                    if (!string.IsNullOrEmpty(eye.eyeBlendShapeDown))
+                        usedBlendShapes.Add(path + eye.eyeBlendShapeDown);
+                    if (!string.IsNullOrEmpty(eye.eyeBlendShapeIn))
+                        usedBlendShapes.Add(path + eye.eyeBlendShapeIn);
+                    if (!string.IsNullOrEmpty(eye.eyeBlendShapeOut))
+                        usedBlendShapes.Add(path + eye.eyeBlendShapeOut);
                 }
             }
+
+            if (avDescriptor.useBlinkBlendshapes && avDescriptor.bodyMesh != null)
+            {
+                var meshRenderer = avDescriptor.bodyMesh;
+                string path = GetPathToRoot(meshRenderer) + "/blendShape.";
+                foreach (var blendShapeName in avDescriptor.blinkBlendshape)
+                {
+                    usedBlendShapes.Add(path + blendShapeName);
+                }
+            }
+
+            if (TryGetComponent<CVRFaceTracking>(out var faceTracking))
+            {
+                var meshRenderer = faceTracking.FaceMesh;
+                string path = GetPathToRoot(meshRenderer) + "/blendShape.";
+                foreach (var blendShapeName in faceTracking.FaceBlendShapes)
+                {
+                    usedBlendShapes.Add(path + blendShapeName);
+                }
+            }
+
             foreach (var clip in GetAllUsedAnimationClips())
             {
                 foreach (var binding in AnimationUtility.GetCurveBindings(clip))
@@ -2625,6 +2813,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         foreach (var skinnedMeshRenderer in GetComponentsInChildren<SkinnedMeshRenderer>(true))
         {
             var mesh = skinnedMeshRenderer.sharedMesh;
@@ -2641,6 +2830,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     usedBlendShapes.Add(path + name);
                     continue;
                 }
+
                 if (skinnedMeshRenderer.GetBlendShapeWeight(i) != 0 && !usedBlendShapes.Contains(path + name))
                 {
                     if (mesh.GetBlendShapeFrameCount(i) > 1)
@@ -2663,7 +2853,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
     public List<List<(string blendshape, float value)>> FindMergeableBlendShapes(IEnumerable<Renderer> mergedMeshBlob)
     {
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = GetComponent<CVRAvatar>();
         var fxLayer = GetFXLayer();
         if (avDescriptor == null || fxLayer == null)
             return new List<List<(string blendshape, float value)>>();
@@ -2671,6 +2861,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         var validPaths = new HashSet<string>();
         var blendShapeNameToID = new Dictionary<string, int>();
         var blendShapeIDToName = new List<string>();
+
         int GetBlendShapeID(string name)
         {
             if (blendShapeNameToID.TryGetValue(name, out var id))
@@ -2680,6 +2871,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             blendShapeIDToName.Add(name);
             return id;
         }
+
         var ratiosDict = new List<Dictionary<int, float>>() { new Dictionary<int, float>() };
         foreach (var renderer in mergedMeshBlob)
         {
@@ -2700,39 +2892,60 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         if (validPaths.Count == 0)
             return new List<List<(string blendshape, float value)>>();
-        if (avDescriptor.lipSync == VRC.SDKBase.VRC_AvatarDescriptor.LipSyncStyle.VisemeBlendShape
-            && avDescriptor.VisemeSkinnedMesh != null)
+        if (avDescriptor.visemeMode == ABI.CCK.Components.CVRAvatar.CVRAvatarVisemeMode.Visemes
+            && avDescriptor.bodyMesh != null)
         {
-            var meshRenderer = avDescriptor.VisemeSkinnedMesh;
+            var meshRenderer = avDescriptor.bodyMesh;
             string path = GetPathToRoot(meshRenderer) + "/blendShape.";
-            foreach (var blendShapeName in avDescriptor.VisemeBlendShapes)
+            foreach (var blendShapeName in avDescriptor.visemeBlendshapes)
             {
                 validPaths.Remove(path + blendShapeName);
             }
         }
-        if (avDescriptor.lipSync == VRC.SDKBase.VRC_AvatarDescriptor.LipSyncStyle.JawFlapBlendShape
-            && avDescriptor.VisemeSkinnedMesh != null)
+
+        if (avDescriptor.useBlinkBlendshapes && avDescriptor.bodyMesh != null)
         {
-            var meshRenderer = avDescriptor.VisemeSkinnedMesh;
+            var meshRenderer = avDescriptor.bodyMesh;
             string path = GetPathToRoot(meshRenderer) + "/blendShape.";
-            validPaths.Remove(path + avDescriptor.MouthOpenBlendShapeName);
-        }
-        if (avDescriptor.customEyeLookSettings.eyelidType == VRCAvatarDescriptor.EyelidType.Blendshapes
-            && avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh != null
-            && avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh.sharedMesh != null)
-        {
-            var meshRenderer = avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh;
-            string path = GetPathToRoot(meshRenderer) + "/blendShape.";
-            foreach (var blendShapeID in avDescriptor.customEyeLookSettings.eyelidsBlendshapes)
+            foreach (var blendShapeName in avDescriptor.blinkBlendshape)
             {
-                if (blendShapeID >= 0 && blendShapeID < meshRenderer.sharedMesh.blendShapeCount)
-                {
-                    validPaths.Remove(path + meshRenderer.sharedMesh.GetBlendShapeName(blendShapeID));
-                }
+                validPaths.Remove(path + blendShapeName);
             }
         }
+
+        if (TryGetComponent<CVRFaceTracking>(out var faceTracking))
+        {
+            var meshRenderer = faceTracking.FaceMesh;
+            string path = GetPathToRoot(meshRenderer) + "/blendShape.";
+            foreach (var blendShapeName in faceTracking.FaceBlendShapes)
+            {
+                validPaths.Remove(path + blendShapeName);
+            }
+        }
+
+        if (avDescriptor.eyeMovementInfo.type == ABI.CCK.Components.CVRAvatar.CVRAvatarEyeLookMode.Blendshape)
+        {
+            foreach (var eye in avDescriptor.eyeMovementInfo.eyes)
+            {
+                if (eye == null
+                    || eye.eyeSkinnedMeshRenderer == null
+                    || eye.eyeSkinnedMeshRenderer.sharedMesh == null)
+                    continue;
+                string path = GetPathToRoot(eye.eyeSkinnedMeshRenderer) + "/blendShape.";
+                if (!string.IsNullOrEmpty(eye.eyeBlendShapeUp))
+                    validPaths.Remove(path + eye.eyeBlendShapeUp);
+                if (!string.IsNullOrEmpty(eye.eyeBlendShapeDown))
+                    validPaths.Remove(path + eye.eyeBlendShapeDown);
+                if (!string.IsNullOrEmpty(eye.eyeBlendShapeIn))
+                    validPaths.Remove(path + eye.eyeBlendShapeIn);
+                if (!string.IsNullOrEmpty(eye.eyeBlendShapeOut))
+                    validPaths.Remove(path + eye.eyeBlendShapeOut);
+            }
+        }
+
         var mergeableBlendShapes = new List<List<(int blendshapeID, float value)>>();
         var hasEntryInMergeableBlendShapes = new HashSet<int>();
         foreach (var clip in GetAllUsedAnimationClips())
@@ -2751,6 +2964,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 var curve = AnimationUtility.GetEditorCurve(clip, binding);
                 keyframes.UnionWith(curve.keys.Select(x => x.time));
             }
+
             foreach (var key in keyframes)
             {
                 var blendShapeValues = new Dictionary<int, float>();
@@ -2759,10 +2973,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     var curve = AnimationUtility.GetEditorCurve(clip, blendShape.binding);
                     blendShapeValues[blendShape.blendShapeID] = curve.Evaluate(key);
                 }
+
                 NormalizeBlendShapeValues(blendShapeValues);
                 if (!ratiosDict.Any(list => list.SequenceEqual(blendShapeValues)))
                     ratiosDict.Add(blendShapeValues);
             }
+
             foreach (var blendshape in blendShapes)
             {
                 if (!hasEntryInMergeableBlendShapes.Contains(blendshape.blendShapeID))
@@ -2772,11 +2988,15 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
-        var ratiosArray = ratiosDict.Select(x => {
+
+        var ratiosArray = ratiosDict.Select(x =>
+        {
             var array = Enumerable.Repeat(float.NegativeInfinity, blendShapeIDToName.Count).ToArray();
-            foreach (var entry in x) {
+            foreach (var entry in x)
+            {
                 array[entry.Key] = entry.Value;
             }
+
             return array;
         }).ToArray();
         for (int i = 0; i < mergeableBlendShapes.Count - 1; i++)
@@ -2787,13 +3007,17 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 var candidate = mergeableBlendShapes[j][0].blendshapeID;
                 float value = -1;
                 bool canAddToRatio = true;
-                for (int k = 0; k < ratiosArray.Length; k++) {
-                    if (!TryAddBlendShapeToSubList(subList, candidate, ref value, ratiosArray[k])) {
+                for (int k = 0; k < ratiosArray.Length; k++)
+                {
+                    if (!TryAddBlendShapeToSubList(subList, candidate, ref value, ratiosArray[k]))
+                    {
                         canAddToRatio = false;
                         break;
                     }
                 }
-                if (canAddToRatio && value != -1) {
+
+                if (canAddToRatio && value != -1)
+                {
                     subList.Add((candidate, value));
                     NormalizeBlendShapeValues(subList);
                     mergeableBlendShapes.RemoveAt(j);
@@ -2801,6 +3025,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         mergeableBlendShapes.RemoveAll(x => x.Count == 1);
         return mergeableBlendShapes.Select(x => x.OrderByDescending(y => y.value).Select(z => (blendShapeIDToName[z.blendshapeID], z.value)).ToList()).ToList();
     }
@@ -2845,6 +3070,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 return false;
             }
         }
+
         float candidateValue = ratioToCheckAgainst[blendshapeID];
         bool hasCandidate = candidateValue != float.NegativeInfinity;
         if (intersectionCount == 0 && !hasCandidate)
@@ -2861,6 +3087,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (Mathf.Abs(subList[i].value - match / intersectionMax) > 0.01f)
                 return false;
         }
+
         if (value < 0)
             value = candidateValue / intersectionMax;
         else if (Mathf.Abs(value - candidateValue / intersectionMax) > 0.01f)
@@ -2869,31 +3096,40 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     }
 
     private Dictionary<string, HashSet<string>> cache_FindAllAnimatedMaterialProperties;
-    public Dictionary<string, HashSet<string>> FindAllAnimatedMaterialProperties() {
+
+    public Dictionary<string, HashSet<string>> FindAllAnimatedMaterialProperties()
+    {
         if (cache_FindAllAnimatedMaterialProperties != null)
             return cache_FindAllAnimatedMaterialProperties;
         var map = new Dictionary<string, HashSet<string>>();
         var fxLayer = GetFXLayer();
         if (fxLayer == null)
             return map;
-        foreach (var binding in GetAllUsedFXLayerCurveBindings()) {
+        foreach (var binding in GetAllUsedFXLayerCurveBindings())
+        {
             if (!binding.propertyName.StartsWithSimple("material.") || !typeof(Renderer).IsAssignableFrom(binding.type))
                 continue;
-            if (!map.TryGetValue(binding.path, out var props)) {
+            if (!map.TryGetValue(binding.path, out var props))
+            {
                 map[binding.path] = (props = new HashSet<string>());
             }
+
             var propName = binding.propertyName.Substring(9);
             if (!Regex.IsMatch(propName, @"^[#_a-zA-Z][#_a-zA-Z0-9]*(\.[rgbaxyzw])?$"))
                 continue;
-            if (propName.Length > 2 && propName[propName.Length - 2] == '.') {
+            if (propName.Length > 2 && propName[propName.Length - 2] == '.')
+            {
                 props.Add(propName.Substring(0, propName.Length - 2));
             }
+
             props.Add(propName);
         }
+
         return cache_FindAllAnimatedMaterialProperties = map;
     }
 
     private HashSet<string> cache_FindAllGameObjectTogglePaths = null;
+
     public HashSet<string> FindAllGameObjectTogglePaths()
     {
         if (cache_FindAllGameObjectTogglePaths != null)
@@ -2907,10 +3143,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (binding.type == typeof(GameObject) && binding.propertyName == "m_IsActive")
                 togglePaths.Add(binding.path);
         }
+
         return cache_FindAllGameObjectTogglePaths = togglePaths;
     }
 
     private HashSet<string> cache_FindAllRendererTogglePaths = null;
+
     public HashSet<string> FindAllRendererTogglePaths()
     {
         if (cache_FindAllRendererTogglePaths != null)
@@ -2921,11 +3159,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled")
                 togglePaths.Add(binding.path);
         }
+
         togglePaths.UnionWith(FindAllGameObjectTogglePaths());
         return cache_FindAllRendererTogglePaths = togglePaths;
     }
 
     private HashSet<Transform> cache_FindAllAlwaysDisabledGameObjects = null;
+
     public HashSet<Transform> FindAllAlwaysDisabledGameObjects()
     {
         if (cache_FindAllAlwaysDisabledGameObjects != null)
@@ -2956,10 +3196,26 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
+        var cvrParticleSounds = GetComponentsInChildren<CVRParticleSound>(true);
+        foreach (var particleSound in cvrParticleSounds)
+        {
+            if (particleSound.spawnAudioSourceReference != null)
+            {
+                disabledGameObjects.Remove(particleSound.spawnAudioSourceReference.transform);
+            }
+
+            if (particleSound.dieAudioSourceReference != null)
+            {
+                disabledGameObjects.Remove(particleSound.dieAudioSourceReference.transform);
+            }
+        }
+
         return cache_FindAllAlwaysDisabledGameObjects = disabledGameObjects;
     }
 
     private HashSet<Component> cache_FindAllUnusedComponents = null;
+
     public HashSet<Component> FindAllUnusedComponents()
     {
         if (cache_FindAllUnusedComponents != null)
@@ -2968,17 +3224,21 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         if (fxLayer == null)
             return new HashSet<Component>();
         var behaviourToggles = new HashSet<string>();
-        foreach (var binding in GetAllUsedFXLayerCurveBindings()) {
-            if (typeof(Behaviour).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled") {
+        foreach (var binding in GetAllUsedFXLayerCurveBindings())
+        {
+            if (typeof(Behaviour).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled")
+            {
                 behaviourToggles.Add(binding.path);
-            } else if (typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled") {
+            }
+            else if (typeof(Renderer).IsAssignableFrom(binding.type) && binding.propertyName == "m_Enabled")
+            {
                 behaviourToggles.Add(binding.path);
             }
         }
 
+
         var alwaysDisabledBehaviours = new HashSet<Component>(GetComponentsInChildren<Behaviour>(true)
             .Where(b => b != null && !b.enabled)
-            .Where(b => !(b is VRCPhysBoneColliderBase))
             .Where(b => !behaviourToggles.Contains(GetPathToRoot(b))));
 
         alwaysDisabledBehaviours.UnionWith(GetComponentsInChildren<Renderer>(true)
@@ -2987,26 +3247,41 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
         alwaysDisabledBehaviours.UnionWith(FindAllAlwaysDisabledGameObjects()
             .SelectMany(t => t.GetNonNullComponents().Where(c => !(c is Transform))));
-        
+
+
         var exclusions = GetAllExcludedTransforms();
 
-        foreach(var entry in FindAllPhysBoneDependencies())
+        var cvrParticleSounds = GetComponentsInChildren<CVRParticleSound>(true);
+        foreach (var particleSound in cvrParticleSounds)
         {
-            if (exclusions.Contains(entry.Key.transform))
-                continue;
-            var dependencies = entry.Value.Select(d => d as Component).Where(d => d != null);
-            if (!entry.Value.Any(d => d is AnimatorController) && dependencies.All(d => alwaysDisabledBehaviours.Contains(d)))
+            if (particleSound.spawnAudioSourceReference != null)
             {
-                alwaysDisabledBehaviours.Add(entry.Key);
+                alwaysDisabledBehaviours.Remove(particleSound.spawnAudioSourceReference);
+            }
+
+            if (particleSound.dieAudioSourceReference != null)
+            {
+                alwaysDisabledBehaviours.Remove(particleSound.dieAudioSourceReference);
             }
         }
 
-        var usedPhysBoneColliders = GetComponentsInChildren<VRCPhysBoneBase>(true)
-            .Where(pb => !alwaysDisabledBehaviours.Contains(pb) || exclusions.Contains(pb.transform))
-            .SelectMany(pb => pb.colliders);
-
-        alwaysDisabledBehaviours.UnionWith(GetComponentsInChildren<VRCPhysBoneColliderBase>(true)
-            .Where(c => !usedPhysBoneColliders.Contains(c)));
+        // foreach(var entry in FindAllPhysBoneDependencies())
+        // {
+        //     if (exclusions.Contains(entry.Key.transform))
+        //         continue;
+        //     var dependencies = entry.Value.Select(d => d as Component).Where(d => d != null);
+        //     if (!entry.Value.Any(d => d is AnimatorController) && dependencies.All(d => alwaysDisabledBehaviours.Contains(d)))
+        //     {
+        //         alwaysDisabledBehaviours.Add(entry.Key);
+        //     }
+        // }
+        //
+        // var usedPhysBoneColliders = GetComponentsInChildren<VRCPhysBoneBase>(true)
+        //     .Where(pb => !alwaysDisabledBehaviours.Contains(pb) || exclusions.Contains(pb.transform))
+        //     .SelectMany(pb => pb.colliders);
+        //
+        // alwaysDisabledBehaviours.UnionWith(GetComponentsInChildren<VRCPhysBoneColliderBase>(true)
+        //     .Where(c => !usedPhysBoneColliders.Contains(c)));
 
         alwaysDisabledBehaviours.RemoveWhere(c => exclusions.Contains(c.transform) || c.transform == transform);
 
@@ -3014,32 +3289,33 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     }
 
     private HashSet<Transform> cache_FindAllMovingTransforms = null;
+
     private HashSet<Transform> FindAllMovingTransforms()
     {
         if (cache_FindAllMovingTransforms != null)
             return cache_FindAllMovingTransforms;
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = GetComponent<CVRAvatar>();
         if (avDescriptor == null)
             return new HashSet<Transform>();
         var transforms = new HashSet<Transform>();
 
-        if (avDescriptor.enableEyeLook)
-        {
-            transforms.Add(avDescriptor.customEyeLookSettings.leftEye);
-            transforms.Add(avDescriptor.customEyeLookSettings.rightEye);
-        }
-        if (avDescriptor.customEyeLookSettings.eyelidType == VRCAvatarDescriptor.EyelidType.Bones)
-        {
-            transforms.Add(avDescriptor.customEyeLookSettings.lowerLeftEyelid);
-            transforms.Add(avDescriptor.customEyeLookSettings.lowerRightEyelid);
-            transforms.Add(avDescriptor.customEyeLookSettings.upperLeftEyelid);
-            transforms.Add(avDescriptor.customEyeLookSettings.upperRightEyelid);
-        }
-
-        if (avDescriptor.lipSync == VRC.SDKBase.VRC_AvatarDescriptor.LipSyncStyle.JawFlapBone)
-        {
-            transforms.Add(avDescriptor.lipSyncJawBone);
-        }
+        // if (avDescriptor.enableEyeLook)
+        // {
+        //     transforms.Add(avDescriptor.customEyeLookSettings.leftEye);
+        //     transforms.Add(avDescriptor.customEyeLookSettings.rightEye);
+        // }
+        // if (avDescriptor.customEyeLookSettings.eyelidType == VRCAvatarDescriptor.EyelidType.Bones)
+        // {
+        //     transforms.Add(avDescriptor.customEyeLookSettings.lowerLeftEyelid);
+        //     transforms.Add(avDescriptor.customEyeLookSettings.lowerRightEyelid);
+        //     transforms.Add(avDescriptor.customEyeLookSettings.upperLeftEyelid);
+        //     transforms.Add(avDescriptor.customEyeLookSettings.upperRightEyelid);
+        // }
+        //
+        // if (avDescriptor.lipSync == VRC.SDKBase.VRC_AvatarDescriptor.LipSyncStyle.JawFlapBone)
+        // {
+        //     transforms.Add(avDescriptor.lipSyncJawBone);
+        // }
 
         foreach (var clip in GetAllUsedAnimationClips())
         {
@@ -3065,27 +3341,95 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             }
         }
 
-        var alwaysDisabledComponents = FindAllUnusedComponents();
-        var physBones = GetComponentsInChildren<VRCPhysBoneBase>(true)
-            .Where(pb => !alwaysDisabledComponents.Contains(pb)).ToList();
-        foreach (var physBone in physBones)
+        var cvrParticleSounds = GetComponentsInChildren<CVRParticleSound>(true);
+        foreach (var particleSound in cvrParticleSounds)
         {
-            var root = physBone.GetRootTransform();
-            var exclusions = new HashSet<Transform>(physBone.ignoreTransforms);
-            var stack = new Stack<Transform>();
-            stack.Push(root);
-            while (stack.Count > 0)
+            if (particleSound.spawnAudioSourceReference != null)
             {
-                var current = stack.Pop();
-                transforms.Add(current);
-                if (exclusions.Contains(current))
-                    continue;
-                foreach (Transform child in current)
+                transforms.Add(particleSound.spawnAudioSourceReference.transform);
+            }
+
+            if (particleSound.dieAudioSourceReference != null)
+            {
+                transforms.Add(particleSound.dieAudioSourceReference.transform);
+            }
+        }
+
+        var alwaysDisabledComponents = FindAllUnusedComponents();
+        
+        // todo https://github.com/rurre/PumkinsAvatarTools/blob/788ce35ae30e93913e12ea654286fbb95355b117/Editor/Dependencies/_DependencyChecker.cs#L115-L157
+        
+        var dynboneType = Type.GetType("DynamicBone");
+        if (dynboneType != null)
+        {
+            var rootField = dynboneType.GetField("m_Root", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+            var exclusionsField = dynboneType.GetField("m_Exclusions", BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+
+            var dynbones = GetComponentsInChildren(dynboneType,true)
+                .Where(db => !alwaysDisabledComponents.Contains(db)).ToList();
+
+            foreach (var dynbone in dynbones)
+            {
+                var root = rootField.GetValue(dynbone) as Transform;
+                var exclusions = new HashSet<Transform>((IEnumerable<Transform>)exclusionsField.GetValue(dynbone));
+                var stack = new Stack<Transform>();
+                stack.Push(root);
+                while (stack.Count > 0)
                 {
-                    stack.Push(child);
+                    var current = stack.Pop();
+                    transforms.Add(current);
+                    if (current != root && exclusions.Contains(current))
+                        continue;
+                    foreach (Transform child in current)
+                    {
+                        stack.Push(child);
+                    }
                 }
             }
         }
+        // var physBones = GetComponentsInChildren<VRCPhysBoneBase>(true)
+        //     .Where(pb => !alwaysDisabledComponents.Contains(pb)).ToList();
+        // foreach (var physBone in physBones)
+        // {
+        //     var root = physBone.GetRootTransform();
+        //     var exclusions = new HashSet<Transform>(physBone.ignoreTransforms);
+        //     var stack = new Stack<Transform>();
+        //     stack.Push(root);
+        //     while (stack.Count > 0)
+        //     {
+        //         var current = stack.Pop();
+        //         transforms.Add(current);
+        //         if (exclusions.Contains(current))
+        //             continue;
+        //         foreach (Transform child in current)
+        //         {
+        //             stack.Push(child);
+        //         }
+        //     }
+        // }
+
+        // var constraints = GetComponentsInChildren<Behaviour>(true)
+        //     .Where(b => b != null && !alwaysDisabledComponents.Contains(b))
+        //     .Where(b => b.GetType().Name.Contains("Constraint")).ToList();
+        // foreach (var constraint in constraints)
+        // {
+        //     transforms.Add(constraint.transform);
+        //     if (constraint.GetType().Name.StartsWithSimple("VRC"))
+        //     {
+        //         using (var so = new SerializedObject(constraint))
+        //         {
+        //             var targetTransformProperty = so.FindProperty("TargetTransform");
+        //             if (targetTransformProperty != null)
+        //             {
+        //                 var targetTransform = targetTransformProperty.objectReferenceValue as Transform;
+        //                 if (targetTransform != null)
+        //                 {
+        //                     transforms.Add(targetTransform);
+        //                 }
+        //             }
+        //         }
+        //     }
+        // }
 
         var constraints = GetComponentsInChildren<Behaviour>(true)
             .Where(b => b != null && !alwaysDisabledComponents.Contains(b))
@@ -3093,45 +3437,29 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         foreach (var constraint in constraints)
         {
             transforms.Add(constraint.transform);
-            if (constraint.GetType().Name.StartsWithSimple("VRC"))
-            {
-                using (var so = new SerializedObject(constraint))
-                {
-                    var targetTransformProperty = so.FindProperty("TargetTransform");
-                    if (targetTransformProperty != null)
-                    {
-                        var targetTransform = targetTransformProperty.objectReferenceValue as Transform;
-                        if (targetTransform != null)
-                        {
-                            transforms.Add(targetTransform);
-                        }
-                    }
-                }
-            }
         }
 
-        var finalIKScripts = GetComponentsInChildren<Behaviour>(true)
-            .Where(b => b != null && !alwaysDisabledComponents.Contains(b))
-            .Where(b => b.GetType().FullName.StartsWithSimple("RootMotion.FinalIK")).ToList();
-        foreach (var finalIKScript in finalIKScripts)
+        var Scripts = GetComponentsInChildren<Behaviour>(true)
+            .Where(b => b != null && !alwaysDisabledComponents.Contains(b)).ToList();
+        foreach (var script in Scripts)
         {
-            transforms.UnionWith(FindReferencedTransforms(finalIKScript));
+            transforms.UnionWith(FindReferencedTransforms(script));
         }
 
-        var headChopType = Type.GetType("VRC.SDK3.Avatars.Components.VRCHeadChop, VRCSDK3A");
-        if (headChopType != null) {
-            foreach (var headChop in GetComponentsInChildren(headChopType, true)) {
-                using (var so = new SerializedObject(headChop)) {
-                    var targetBonesProperty = so.FindProperty("targetBones");
-                    for (int i = 0; i < targetBonesProperty.arraySize; i++) {
-                        var targetBone = targetBonesProperty.GetArrayElementAtIndex(i).FindPropertyRelative("transform").objectReferenceValue as Transform;
-                        if (targetBone != null) {
-                            transforms.Add(targetBone);
-                        }
-                    }
-                }
-            }
-        }
+        // var headChopType = Type.GetType("VRC.SDK3.Avatars.Components.VRCHeadChop, VRCSDK3A");
+        // if (headChopType != null) {
+        //     foreach (var headChop in GetComponentsInChildren(headChopType, true)) {
+        //         using (var so = new SerializedObject(headChop)) {
+        //             var targetBonesProperty = so.FindProperty("targetBones");
+        //             for (int i = 0; i < targetBonesProperty.arraySize; i++) {
+        //                 var targetBone = targetBonesProperty.GetArrayElementAtIndex(i).FindPropertyRelative("transform").objectReferenceValue as Transform;
+        //                 if (targetBone != null) {
+        //                     transforms.Add(targetBone);
+        //                 }
+        //             }
+        //         }
+        //     }
+        // }
 
         transforms.UnionWith(transform.GetAllDescendants().Where(t => t.localScale != Vector3.one));
 
@@ -3139,11 +3467,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     }
 
     private HashSet<Transform> cache_FindAllUnmovingTransforms = null;
-    public  HashSet<Transform> FindAllUnmovingTransforms()
+
+    public HashSet<Transform> FindAllUnmovingTransforms()
     {
         if (cache_FindAllUnmovingTransforms != null)
             return cache_FindAllUnmovingTransforms;
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        var avDescriptor = GetComponent<CVRAvatar>();
         if (avDescriptor == null)
             return new HashSet<Transform>();
         var moving = FindAllMovingTransforms();
@@ -3153,8 +3482,8 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     private bool IsDPSPenetratorTipLight(Light light)
     {
         return light.type == LightType.Point && light.renderMode == LightRenderMode.ForceVertex
-            && light.color.r < 0.01 && light.color.g < 0.01 && light.color.b < 0.01
-            && light.range % 0.1 - 0.09 < 0.001;
+                                             && light.color.r < 0.01 && light.color.g < 0.01 && light.color.b < 0.01
+                                             && light.range % 0.1 - 0.09 < 0.001;
     }
 
     private bool IsDPSPenetratorRoot(Transform t)
@@ -3189,21 +3518,23 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         return material.HasProperty("_TPSPenetratorEnabled") && material.GetFloat("_TPSPenetratorEnabled") > 0.5f;
     }
 
-    private bool IsSPSPenetratorRoot(Transform t) {
-		if(t == null)
-			return false;
-		if(t.GetComponentsInChildren<Renderer>(true).Count() != 1)
-			return false;
-		var meshRenderer = t.GetComponentsInChildren<Renderer>(true).First();
-		if(meshRenderer.sharedMaterials.Length == 0)
-			return false;
-		var material = meshRenderer.sharedMaterials[0];
-		if(material == null)
-			return false;
-		return material.HasProperty("_SPS_Length");
-	}
+    private bool IsSPSPenetratorRoot(Transform t)
+    {
+        if (t == null)
+            return false;
+        if (t.GetComponentsInChildren<Renderer>(true).Count() != 1)
+            return false;
+        var meshRenderer = t.GetComponentsInChildren<Renderer>(true).First();
+        if (meshRenderer.sharedMaterials.Length == 0)
+            return false;
+        var material = meshRenderer.sharedMaterials[0];
+        if (material == null)
+            return false;
+        return material.HasProperty("_SPS_Length");
+    }
 
     private HashSet<Renderer> cache_FindAllPenetrators = null;
+
     public HashSet<Renderer> FindAllPenetrators()
     {
         if (cache_FindAllPenetrators != null)
@@ -3218,11 +3549,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             {
                 candidate = candidate.parent;
             }
+
             if (IsDPSPenetratorRoot(candidate))
             {
                 penetrators.Add(candidate.GetComponentsInChildren<MeshRenderer>(true).First());
             }
         }
+
         penetrators.UnionWith(GetComponentsInChildren<Renderer>(true).Where(m => IsTPSPenetratorRoot(m.transform) || IsSPSPenetratorRoot(m.transform)));
         return cache_FindAllPenetrators = penetrators;
     }
@@ -3243,6 +3576,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 stack.Push(child);
             }
         }
+
         return components;
     }
 
@@ -3258,6 +3592,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             alwaysDisabledGameObjects = new HashSet<Transform>();
             unusedComponents = new HashSet<Component>();
         }
+
         stack.Push(transform);
         while (stack.Count > 0)
         {
@@ -3270,11 +3605,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 stack.Push(child);
             }
         }
+
         Profiler.EndSection();
         return result;
     }
 
     private HashSet<Material> cache_FindAllUsedMaterials = null;
+
     public HashSet<Material> FindAllUsedMaterials()
     {
         if (cache_FindAllUsedMaterials != null)
@@ -3284,6 +3621,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             materials.UnionWith(renderer.sharedMaterials.Where(m => m != null));
         }
+
         return cache_FindAllUsedMaterials = materials;
     }
 
@@ -3300,6 +3638,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             Graphics.CopyTexture(textures[i], 0, texArray, i);
         }
+
         Profiler.EndSection();
         texArray.name = $"{texArray.width}x{texArray.height}_{texArray.format}_{(isLinear ? "linear" : "sRGB")}_{texArray.wrapMode}_{texArray.filterMode}_2DArray";
         CreateUniqueAsset(texArray, $"{texArray.name}.asset");
@@ -3310,10 +3649,22 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     {
         if (weight == 0)
             return;
-        a.m00 += b.m00 * weight; a.m01 += b.m01 * weight; a.m02 += b.m02 * weight; a.m03 += b.m03 * weight;
-        a.m10 += b.m10 * weight; a.m11 += b.m11 * weight; a.m12 += b.m12 * weight; a.m13 += b.m13 * weight;
-        a.m20 += b.m20 * weight; a.m21 += b.m21 * weight; a.m22 += b.m22 * weight; a.m23 += b.m23 * weight;
-        a.m30 += b.m30 * weight; a.m31 += b.m31 * weight; a.m32 += b.m32 * weight; a.m33 += b.m33 * weight;
+        a.m00 += b.m00 * weight;
+        a.m01 += b.m01 * weight;
+        a.m02 += b.m02 * weight;
+        a.m03 += b.m03 * weight;
+        a.m10 += b.m10 * weight;
+        a.m11 += b.m11 * weight;
+        a.m12 += b.m12 * weight;
+        a.m13 += b.m13 * weight;
+        a.m20 += b.m20 * weight;
+        a.m21 += b.m21 * weight;
+        a.m22 += b.m22 * weight;
+        a.m23 += b.m23 * weight;
+        a.m30 += b.m30 * weight;
+        a.m31 += b.m31 * weight;
+        a.m32 += b.m32 * weight;
+        a.m33 += b.m33 * weight;
     }
 
     private void SearchForTextureArrayCreation(List<List<Material>> sources)
@@ -3337,6 +3688,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         textureArray = new List<Texture2D>();
                         propertyTextureLists[prop.name] = textureArray;
                     }
+
                     var tex = mat.GetTexture(prop.name);
                     var tex2D = tex as Texture2D;
                     int index = textureArray.IndexOf(tex2D);
@@ -3346,6 +3698,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     }
                 }
             }
+
             foreach (var texArray in propertyTextureLists.Values.Where(a => a.Count > 1))
             {
                 List<Texture2D> list = null;
@@ -3357,10 +3710,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         break;
                     }
                 }
+
                 if (list == null)
                 {
                     textureArrayLists.Add(list = new List<Texture2D>());
                 }
+
                 list.AddRange(texArray.Except(list));
             }
         }
@@ -3372,15 +3727,18 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             return name;
         }
+
         int count = 1;
         while (!usedNames.Add(name + " " + count))
         {
             count++;
         }
+
         return name + " " + count;
     }
 
     private Dictionary<string, Material> cache_GetFirstMaterialOnPath = null;
+
     public Material GetFirstMaterialOnPath(string path)
     {
         if (cache_GetFirstMaterialOnPath == null)
@@ -3403,6 +3761,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             return sources.Select(list => list[0].mat).ToArray();
         }
+
         if (!fusedAnimatedMaterialProperties.TryGetValue(path, out var usedMaterialProps))
             usedMaterialProps = new HashSet<string>();
         if (mergedMeshIndices == null)
@@ -3412,9 +3771,11 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         oldPathToMergedPaths.TryGetValue(path, out var allOriginalMeshPaths);
         var sameAnimatedProperties = GetSameAnimatedPropertiesOnMergedMesh(path);
         var originalMeshPaths = sources.Select(l => l.SelectMany(t => t.paths).Distinct().ToList()).ToList();
-        if (allOriginalMeshPaths != null && (sources.Count != 1 || sources[0].Count != 1)) {
+        if (allOriginalMeshPaths != null && (sources.Count != 1 || sources[0].Count != 1))
+        {
             defaultAnimatedProperties = new HashSet<(string name, bool isVector)>();
-            for (int i = 0; i < allOriginalMeshPaths.Count; i++) {
+            for (int i = 0; i < allOriginalMeshPaths.Count; i++)
+            {
                 Dictionary<string, Vector4> defaultValuesForCurrentPath = null;
                 Material defaultMaterialForCurrentPath = GetFirstMaterialOnPath(allOriginalMeshPaths[i][0]);
                 if (!animatedMaterialPropertyDefaultValues.TryGetValue(path, out defaultValuesForCurrentPath))
@@ -3422,27 +3783,38 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     defaultValuesForCurrentPath = new Dictionary<string, Vector4>();
                     animatedMaterialPropertyDefaultValues[path] = defaultValuesForCurrentPath;
                 }
-                if (animatedMaterialProperties.TryGetValue(allOriginalMeshPaths[i][0], out var animatedProps)) {
-                    foreach (var prop in animatedProps) {
+
+                if (animatedMaterialProperties.TryGetValue(allOriginalMeshPaths[i][0], out var animatedProps))
+                {
+                    foreach (var prop in animatedProps)
+                    {
                         string name = prop;
                         bool isVector = name.EndsWith(".x") || name.EndsWith(".r");
-                        if (isVector) {
+                        if (isVector)
+                        {
                             name = name.Substring(0, name.Length - 2);
-                        } else if ((name.Length > 2 && name[name.Length - 2] == '.')
-                                || (!isVector && (animatedProps.Contains($"{name}.x") || animatedProps.Contains($"{name}.r")))) {
+                        }
+                        else if ((name.Length > 2 && name[name.Length - 2] == '.')
+                                 || (!isVector && (animatedProps.Contains($"{name}.x") || animatedProps.Contains($"{name}.r"))))
+                        {
                             continue;
                         }
-                        if (sameAnimatedProperties.Contains(name)) {
+
+                        if (sameAnimatedProperties.Contains(name))
+                        {
                             continue;
                         }
+
                         defaultAnimatedProperties.Add(($"d4rkAvatarOptimizer{name}_ArrayIndex{i}", isVector));
                         defaultAnimatedProperties.Add((name, isVector));
-                        if (!animatedPropertyOnMeshID.TryGetValue(name, out var animatedOnMesh)) {
+                        if (!animatedPropertyOnMeshID.TryGetValue(name, out var animatedOnMesh))
+                        {
                             animatedOnMesh = new bool[allOriginalMeshPaths.Count];
                             animatedPropertyOnMeshID[name] = animatedOnMesh;
                         }
+
                         animatedOnMesh[i] = true;
-                        if (defaultMaterialForCurrentPath != null && defaultMaterialForCurrentPath.HasProperty(name)) 
+                        if (defaultMaterialForCurrentPath != null && defaultMaterialForCurrentPath.HasProperty(name))
                         {
                             defaultValuesForCurrentPath[$"d4rkAvatarOptimizer{name}_ArrayIndex{i}"] = isVector
                                 ? defaultMaterialForCurrentPath.GetVector(name)
@@ -3450,9 +3822,11 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         }
                     }
                 }
+
                 defaultAnimatedProperties.Add(($"_IsActiveMesh{i}", false));
             }
         }
+
         if (!DoesFXLayerUseWriteDefaults())
             animatedPropertyOnMeshID = null;
         var materials = new Material[sources.Count];
@@ -3476,9 +3850,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 materials[i] = source[0];
                 continue;
             }
+
             stripShadowVariants[i] = source[0].renderQueue >= 2500;
             sanitizedMaterialNames[i] = "s_" + Path.GetFileNameWithoutExtension(parsedShader[i].filePath)
-                + " " + string.Join("_", source[0].name.Split(Path.GetInvalidFileNameChars(), System.StringSplitOptions.RemoveEmptyEntries));
+                                             + " " + string.Join("_", source[0].name.Split(Path.GetInvalidFileNameChars(), System.StringSplitOptions.RemoveEmptyEntries));
             texturesToMerge[i] = new HashSet<string>();
             propertyTextureArrayIndex[i] = new Dictionary<string, int>();
             arrayPropertyValues[i] = new Dictionary<string, (string type, List<string> values)>();
@@ -3499,10 +3874,11 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                                 propertyArray.values = new List<string>();
                                 arrayPropertyValues[i][prop.name] = propertyArray;
                             }
+
                             var value = mat.GetFloat(prop.name);
                             value = (prop.hasGammaTag) ? Mathf.GammaToLinearSpace(value) : value;
                             propertyArray.values.Add($"{value}");
-                        break;
+                            break;
                         case ParsedShader.Property.Type.Integer:
                             if (!arrayPropertyValues[i].TryGetValue(prop.name, out propertyArray))
                             {
@@ -3510,8 +3886,9 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                                 propertyArray.values = new List<string>();
                                 arrayPropertyValues[i][prop.name] = propertyArray;
                             }
+
                             propertyArray.values.Add("" + mat.GetInteger(prop.name));
-                        break;
+                            break;
                         case ParsedShader.Property.Type.Color:
                         case ParsedShader.Property.Type.ColorHDR:
                         case ParsedShader.Property.Type.Vector:
@@ -3521,6 +3898,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                                 propertyArray.values = new List<string>();
                                 arrayPropertyValues[i][prop.name] = propertyArray;
                             }
+
                             var col = mat.GetColor(prop.name);
                             col = (prop.type == ParsedShader.Property.Type.Color || prop.hasGammaTag) ? col.linear : col;
                             propertyArray.values.Add($"float4({col.r}, {col.g}, {col.b}, {col.a})");
@@ -3531,6 +3909,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                                 arrayPropertyValues[i]["arrayIndex" + prop.name] = ("float", new List<string>());
                                 arrayPropertyValues[i]["shouldSample" + prop.name] = ("bool", new List<string>());
                             }
+
                             var tex = mat.GetTexture(prop.name);
                             var tex2D = tex as Texture2D;
                             int index = 0;
@@ -3544,6 +3923,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                                     propertyTextureArrayIndex[i][prop.name] = texArrayIndex;
                                 }
                             }
+
                             arrayPropertyValues[i]["arrayIndex" + prop.name].values.Add("" + index);
                             arrayPropertyValues[i]["shouldSample" + prop.name].values.Add((tex != null).ToString().ToLowerInvariant());
                             if (!arrayPropertyValues[i].TryGetValue(prop.name + "_TexelSize", out propertyArray))
@@ -3552,6 +3932,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                                 propertyArray.values = new List<string>();
                                 arrayPropertyValues[i][prop.name + "_TexelSize"] = propertyArray;
                             }
+
                             var texelSize = new Vector2(tex?.width ?? 4, tex?.height ?? 4);
                             propertyArray.values.Add($"float4(1.0 / {texelSize.x}, 1.0 / {texelSize.y}, {texelSize.x}, {texelSize.y})");
                             break;
@@ -3572,6 +3953,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     replace[i][tuple.Key] = tuple.Value.values[0];
                 }
             }
+
             if (!WritePropertiesAsStaticValues)
             {
                 foreach (string key in replace[i].Keys.Where(k => !k.StartsWithSimple("arrayIndex")).ToArray())
@@ -3590,6 +3972,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         texturesToCheckNull[i][prop.name] = prop.defaultValue;
                     }
                 }
+
                 switch (prop.type)
                 {
                     case ParsedShader.Property.Type.Texture2D:
@@ -3598,34 +3981,45 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     case ParsedShader.Property.Type.TextureCube:
                     case ParsedShader.Property.Type.TextureCubeArray:
                         bool isUsed = arrayPropertyValues[i].ContainsKey($"shouldSample{prop.name}")
-                            || source[0].GetTexture(prop.name) != null;
+                                      || source[0].GetTexture(prop.name) != null;
                         poiUsedPropertyDefines[i][$"PROP{prop.name.ToUpper()}"] = isUsed;
                         break;
                 }
             }
 
             animatedPropertyValues[i] = new Dictionary<string, string>();
-            if (meshToggleCount > 1) {
-                foreach (var propName in usedMaterialProps) {
-                    if (sameAnimatedProperties.Contains(propName)) {
+            if (meshToggleCount > 1)
+            {
+                foreach (var propName in usedMaterialProps)
+                {
+                    if (sameAnimatedProperties.Contains(propName))
+                    {
                         arrayPropertyValues[i].Remove(propName);
                         replace[i].Remove(propName);
                         continue;
                     }
-                    if (originalMeshPaths != null) {
+
+                    if (originalMeshPaths != null)
+                    {
                         bool skipProp = true;
-                        foreach (var originalPath in originalMeshPaths[i]) {
-                            if (animatedMaterialProperties.TryGetValue(originalPath, out var props)) {
-                                if (props.Contains(propName) || props.Contains(propName + ".x") || props.Contains(propName + ".r")) {
+                        foreach (var originalPath in originalMeshPaths[i])
+                        {
+                            if (animatedMaterialProperties.TryGetValue(originalPath, out var props))
+                            {
+                                if (props.Contains(propName) || props.Contains(propName + ".x") || props.Contains(propName + ".r"))
+                                {
                                     skipProp = false;
                                     break;
                                 }
                             }
                         }
+
                         if (skipProp)
                             continue;
                     }
-                    if (parsedShader[i].propertyTable.TryGetValue(propName, out var prop)) {
+
+                    if (parsedShader[i].propertyTable.TryGetValue(propName, out var prop))
+                    {
                         string type = "float4";
                         if (prop.type == ParsedShader.Property.Type.Float)
                             type = "float";
@@ -3685,9 +4079,11 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 {
                     filePath = trashBinPath + opt.name;
                 }
+
                 System.IO.File.WriteAllLines(filePath, opt.lines);
                 optimizedMaterialImportPaths.Add(filePath);
             }
+
             var optimizedMaterial = new Material(Shader.Find("Unlit/Texture"));
             optimizedMaterial.shader = null;
             optimizedMaterial.name = "m_" + name.Substring(2);
@@ -3698,11 +4094,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             {
                 arrayList.Add((texArray.Key, textureArrays[texArray.Value]));
             }
+
             if (arrayList.Count > 0)
             {
                 texArrayPropertiesToSet[optimizedMaterial] = arrayList;
             }
         }
+
         return materials;
     }
 
@@ -3712,7 +4110,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         try
         {
             AssetDatabase.StartAssetEditing();
-            foreach(var importPath in optimizedMaterialImportPaths)
+            foreach (var importPath in optimizedMaterialImportPaths)
             {
                 AssetDatabase.ImportAsset(importPath);
             }
@@ -3721,6 +4119,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             AssetDatabase.StopAssetEditing();
         }
+
         Profiler.EndSection();
 
         for (int i = 0; i < optimizedMaterials.Count; i++)
@@ -3747,6 +4146,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     }
                 }
             }
+
             var texArrayProperties = new HashSet<string>();
             if (texArrayPropertiesToSet.TryGetValue(mat, out var texArrays))
             {
@@ -3757,12 +4157,14 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     {
                         texArrayName = "_MainTexButNotQuiteSoThatUnityDoesntCry";
                     }
+
                     mat.SetTexture(texArrayName, texArray.array);
                     mat.SetTextureOffset(texArrayName, source.GetTextureOffset(texArray.name));
                     mat.SetTextureScale(texArrayName, source.GetTextureScale(texArray.name));
                     texArrayProperties.Add(texArrayName);
                 }
             }
+
             foreach (var prop in optimizedShader.tex2DProperties)
             {
                 if (!source.HasProperty(prop) || texArrayProperties.Contains(prop))
@@ -3772,6 +4174,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 mat.SetTextureOffset(prop, source.GetTextureOffset(prop));
                 mat.SetTextureScale(prop, source.GetTextureScale(prop));
             }
+
             foreach (var prop in optimizedShader.tex3DCubeProperties)
             {
                 if (!source.HasProperty(prop))
@@ -3779,29 +4182,34 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 var tex = sources.Select(m => m.GetTexture(prop)).FirstOrDefault(t => t != null);
                 mat.SetTexture(prop, tex);
             }
+
             foreach (var prop in optimizedShader.floatProperties)
             {
                 if (!source.HasProperty(prop))
                     continue;
                 mat.SetFloat(prop, source.GetFloat(prop));
             }
+
             foreach (var prop in optimizedShader.colorProperties)
             {
                 if (!source.HasProperty(prop))
                     continue;
                 mat.SetColor(prop, source.GetColor(prop));
             }
+
             foreach (var prop in optimizedShader.integerProperties)
             {
                 if (!source.HasProperty(prop))
                     continue;
                 mat.SetInteger(prop, source.GetInt(prop));
             }
+
             var vrcFallback = source.GetTag("VRCFallback", false, "not_set");
             if (vrcFallback != "not_set")
             {
                 mat.SetOverrideTag("VRCFallback", vrcFallback);
             }
+
             Profiler.EndSection();
         }
 
@@ -3827,26 +4235,36 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     {
                         var propName = animPropName;
                         bool isVector = propName.EndsWith(".x") || propName.EndsWith(".r");
-                        if (isVector) {
+                        if (isVector)
+                        {
                             propName = propName.Substring(0, propName.Length - 2);
-                        } else if (propName[propName.Length - 2] == '.') {
+                        }
+                        else if (propName[propName.Length - 2] == '.')
+                        {
                             continue;
-                        } else if (animatedProperties.Contains($"{propName}.x") || animatedProperties.Contains($"{propName}.r")) {
+                        }
+                        else if (animatedProperties.Contains($"{propName}.x") || animatedProperties.Contains($"{propName}.r"))
+                        {
                             isVector = true;
                         }
+
                         for (int mID = 0; mID < meshCount; mID++)
                         {
                             var propArrayName = $"d4rkAvatarOptimizer{propName}_ArrayIndex{mID}";
                             if (!mat.HasProperty(propArrayName))
                                 continue;
                             var signal = DoesFXLayerUseWriteDefaults() ? 0.0f : float.NaN;
-                            if (isVector) {
+                            if (isVector)
+                            {
                                 mat.SetVector(propArrayName, new Vector4(signal, signal, signal, signal));
-                            } else {
+                            }
+                            else
+                            {
                                 mat.SetFloat(propArrayName, signal);
                             }
                         }
                     }
+
                     if (DoesFXLayerUseWriteDefaults() && animatedMaterialPropertyDefaultValues.TryGetValue(GetPathToRoot(meshRenderer), out var defaultValues))
                     {
                         foreach (var defaultProp in defaultValues)
@@ -3934,9 +4352,11 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             return false;
         if (list.Any(slot => slot.GetTopology() != candidate.GetTopology()))
             return false;
+
         bool IsAffectedByMaterialSwap(MaterialSlot slot) =>
             slotSwapMaterials.ContainsKey((GetPathToRoot(slot.renderer), slot.index))
             || (materialSlotRemap.TryGetValue((GetPathToRoot(slot.renderer), slot.index), out var remap) && slotSwapMaterials.ContainsKey(remap));
+
         if (IsAffectedByMaterialSwap(list[0]) || IsAffectedByMaterialSwap(candidate))
             return false;
         if (GetParticleSystemsUsingRenderer(candidate.renderer).Any(ps => ps.shape.useMeshMaterialIndex && ps.shape.meshMaterialIndex == candidate.index))
@@ -3959,16 +4379,17 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
             }
         }
+
         var parsedShader = ShaderAnalyzer.Parse(candidateMat.shader);
         if (parsedShader.parsedCorrectly == false)
             return false;
         if (firstMat.renderQueue != candidateMat.renderQueue)
             return false;
-        #if UNITY_2022_1_OR_NEWER
+#if UNITY_2022_1_OR_NEWER
             bool hasAnyMaterialVariant = listMaterials.Any(m => m.isVariant) || candidateMat.isVariant;
-        #else
-            bool hasAnyMaterialVariant = false;
-        #endif
+#else
+        bool hasAnyMaterialVariant = false;
+#endif
         if (!hasAnyMaterialVariant && firstMat.GetTag("VRCFallback", false, "None") != candidateMat.GetTag("VRCFallback", false, "None"))
             return false;
         foreach (var pass in parsedShader.passes)
@@ -3982,11 +4403,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (pass.fragment == null)
                 return false;
         }
+
         foreach (var keyword in parsedShader.shaderFeatureKeyWords)
         {
             if (firstMat.IsKeywordEnabled(keyword) ^ candidateMat.IsKeywordEnabled(keyword))
                 return false;
         }
+
         listMaterials = new HashSet<Material>(listMaterials).ToArray();
         bool mergeTextures = MergeSameDimensionTextures && parsedShader.CanMergeTextures();
         foreach (var prop in parsedShader.propertiesToCheckWhenMerging)
@@ -4018,6 +4441,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     break;
             }
         }
+
         return true;
     }
 
@@ -4040,8 +4464,9 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     alreadyOptimizedMaterials.UnionWith(matList);
                 }
             }
+
             var toOptimize = mats.Select(t => t.material).Where(m => !alreadyOptimizedMaterials.Contains(m)).Distinct().ToList();
-            var optimizeMaterialWrapper = toOptimize.Select(m => new List<(Material, List<string>)>() { (m, new List<string> { path } ) }).ToList();
+            var optimizeMaterialWrapper = toOptimize.Select(m => new List<(Material, List<string>)>() { (m, new List<string> { path }) }).ToList();
             var optimizedMaterialsList = CreateOptimizedMaterials(optimizeMaterialWrapper, 0, GetPathToRoot(meshRenderer));
             var optimizedMaterials = toOptimize.Select((mat, index) => (mat, index))
                 .ToDictionary(t => t.mat, t => optimizedMaterialsList[t.index]);
@@ -4059,8 +4484,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         }
                     }
                 }
+
                 finalMaterials[index] = optimized;
             }
+
             meshRenderer.sharedMaterials = finalMaterials;
         }
     }
@@ -4082,12 +4509,14 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         break;
                     }
                 }
+
                 if (!foundMatch)
                 {
                     matched.Add(new List<MaterialSlot> { candidate });
                 }
             }
         }
+
         return matched;
     }
 
@@ -4104,8 +4533,8 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (mesh == null)
                 continue;
 
-            var matched = FindAllMergeAbleMaterials(new [] { meshRenderer });
-            
+            var matched = FindAllMergeAbleMaterials(new[] { meshRenderer });
+
             var matchedMaterials = matched.Select(list => list.Select(slot => slot.material).ToList()).ToList();
             var uniqueMatchedMaterials = matchedMaterials.Select(mm => mm.Distinct().ToList()).ToList();
 
@@ -4117,7 +4546,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             textureArrays.Add(CombineTextures(textureList));
         }
     }
-    
+
     private void CombineAndOptimizeMaterials()
     {
         var exclusions = GetAllExcludedTransforms();
@@ -4127,7 +4556,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             var meshRenderer = skinnedMeshRenderers[meshRenderIndex];
             var mesh = meshRenderer.sharedMesh;
-            
+
             DisplayProgressBar($"Combining materials on {meshRenderer.name} ({meshRenderIndex + 1}/{skinnedMeshRenderers.Length})");
 
             var props = new MaterialPropertyBlock();
@@ -4135,12 +4564,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             int meshCount = props.GetInt("d4rkAvatarOptimizer_CombinedMeshCount");
             string meshPath = GetPathToRoot(meshRenderer);
 
-            var matchedSlots = FindAllMergeAbleMaterials(new [] { meshRenderer });
+            var matchedSlots = FindAllMergeAbleMaterials(new[] { meshRenderer });
             var uniqueMatchedSlots = matchedSlots.Select(list => list.Select(slot => list.First(slot2 => slot.material == slot2.material)).Distinct().ToList()).ToList();
             var mergedMeshIndices = new List<List<int>>();
 
             var sourceVertices = mesh.vertices;
-            var hasUvSet = new bool[8] {
+            var hasUvSet = new bool[8]
+            {
                 true,
                 mesh.HasVertexAttribute(VertexAttribute.TexCoord1),
                 mesh.HasVertexAttribute(VertexAttribute.TexCoord2),
@@ -4152,13 +4582,14 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             };
             int highestUsedUvSet = hasUvSet.Select((b, i) => (b, i)).Where(t => t.b).Select(t => t.i).LastOrDefault();
             var sourceUv = Enumerable.Range(0, 8).Select(i => hasUvSet[i] ? new List<Vector4>(sourceVertices.Length) : null).ToArray();
-            for(int i = 0; i <= highestUsedUvSet; i++)
+            for (int i = 0; i <= highestUsedUvSet; i++)
             {
                 if (!hasUvSet[i])
                     continue;
                 mesh.GetUVs(i, sourceUv[i]);
                 sourceUv[i] = sourceUv[i].Count != sourceVertices.Length ? Enumerable.Repeat(Vector4.zero, sourceVertices.Length).ToList() : sourceUv[i];
             }
+
             Color[] sourceColor = null;
             Color32[] sourceColor32 = null;
             var sourceNormals = mesh.normals;
@@ -4181,6 +4612,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     sourceColor = mesh.colors;
                 }
             }
+
             var targetVertices = new List<Vector3>(sourceVertices.Length);
             var targetIndices = new List<List<int>>();
             var targetTopology = new List<MeshTopology>();
@@ -4217,6 +4649,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                             {
                                 targetUv[a]?.Add(sourceUv[a][oldIndex]);
                             }
+
                             targetColor?.Add(sourceColor[oldIndex]);
                             targetColor32?.Add(sourceColor32[oldIndex]);
                             targetVertices.Add(sourceVertices[oldIndex]);
@@ -4228,6 +4661,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         }
                     }
                 }
+
                 targetIndices.Add(indexList);
                 targetTopology.Add(mesh.GetTopology(Math.Min(matchedSlots[i][0].index, mesh.subMeshCount - 1)));
                 mergedMeshIndices.Add(uniqueMeshIndices.ToList());
@@ -4251,6 +4685,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 {
                     newMesh.colors32 = targetColor32.ToArray();
                 }
+
                 for (int i = 0; i <= highestUsedUvSet; i++)
                 {
                     if (!hasUvSet[i])
@@ -4268,6 +4703,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         newMesh.SetUVs(i, targetUv[i].Select(uv => new Vector2(uv.x, uv.y)).ToArray());
                     }
                 }
+
                 newMesh.bounds = mesh.bounds;
                 newMesh.SetNormals(targetNormals);
                 if (targetTangents.Any(t => t != Vector4.zero))
@@ -4298,6 +4734,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                             targetDeltaNormals[k] = sourceDeltaNormals[oldIndex];
                             targetDeltaTangents[k] = sourceDeltaTangents[oldIndex];
                         }
+
                         var name = mesh.GetBlendShapeName(i);
                         var weight = mesh.GetBlendShapeFrameWeight(i, j);
                         newMesh.AddBlendShapeFrame(name, weight, targetDeltaVertices, targetDeltaNormals, targetDeltaTangents);
@@ -4306,11 +4743,12 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
                 Profiler.StartSection("Mesh.Optimize()");
 
-                if(!IsSPSPenetratorRoot(meshRenderer.transform)) {
-					// this breaks sps...
+                if (!IsSPSPenetratorRoot(meshRenderer.transform))
+                {
+                    // this breaks sps...
                     newMesh.Optimize();
                 }
-                
+
                 Profiler.EndSection();
 
                 CreateUniqueAsset(newMesh, newMesh.name + ".asset");
@@ -4318,11 +4756,14 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 meshRenderer.sharedMesh = newMesh;
             }
 
-            (string path, int index) GetOriginalSlot((string path, int index) slot) {
-                if (!materialSlotRemap.TryGetValue(slot, out var remap)) {
+            (string path, int index) GetOriginalSlot((string path, int index) slot)
+            {
+                if (!materialSlotRemap.TryGetValue(slot, out var remap))
+                {
                     Debug.LogWarning($"Could not find original material slot for {slot.path}.{slot.index}");
                     materialSlotRemap[slot] = remap = slot;
                 }
+
                 return remap;
             }
 
@@ -4343,6 +4784,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 {
                     optimizedSlotSwapMaterials[originalSlot] = optimizedSwapMaterials = new Dictionary<Material, Material>();
                 }
+
                 optimizedSwapMaterials[uniqueMatchedMaterials[i][0].material] = optimizedMaterials[i];
             }
 
@@ -4378,11 +4820,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             {
                 movingParent = movingParent.parent;
             }
+
             result[transform] = movingParent;
         }
+
         return result;
     }
-    
+
     private int GetNewBoneIDFromTransform(List<Transform> bones, Dictionary<Transform, int> boneMap, List<Matrix4x4> bindPoses, Transform toMatch)
     {
         if (boneMap.TryGetValue(toMatch, out int index))
@@ -4399,6 +4843,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 return bones.Count - 1;
             }
         }
+
         bones.Add(transform);
         bindPoses.Add(transform.localToWorldMatrix);
         boneMap[transform] = bones.Count - 1;
@@ -4406,14 +4851,19 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     }
 
     private Dictionary<string, HashSet<string>> cache_SameAnimatedPropertiesOnMergedMesh = null;
+
     private HashSet<string> GetSameAnimatedPropertiesOnMergedMesh(string path)
     {
-        if (cache_SameAnimatedPropertiesOnMergedMesh == null) {
+        if (cache_SameAnimatedPropertiesOnMergedMesh == null)
+        {
             cache_SameAnimatedPropertiesOnMergedMesh = new Dictionary<string, HashSet<string>>();
         }
-        if (cache_SameAnimatedPropertiesOnMergedMesh.TryGetValue(path, out var result)) {
+
+        if (cache_SameAnimatedPropertiesOnMergedMesh.TryGetValue(path, out var result))
+        {
             return result;
         }
+
         return cache_SameAnimatedPropertiesOnMergedMesh[path] = new HashSet<string>();
     }
 
@@ -4424,7 +4874,8 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             transformFromOldPath[GetPathToRoot(t)] = t;
         }
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+
+        var avDescriptor = GetComponent<CVRAvatar>();
         var combinableMeshList = FindPossibleSkinnedMeshMerges();
         oldPathToMergedPaths.Clear();
         oldPathToMergedPath.Clear();
@@ -4467,6 +4918,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         break;
                     }
                 }
+
                 if (!foundMatch)
                 {
                     basicMergedMeshes.Add(new List<Renderer> { renderer });
@@ -4479,7 +4931,8 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
             var targetBones = new List<Transform>();
             var targetBoneMap = new Dictionary<Transform, int>();
-            var hasUvSet = new bool[8] {
+            var hasUvSet = new bool[8]
+            {
                 true,
                 combinableSkinnedMeshes.Any(m => m.sharedMesh.HasVertexAttribute(VertexAttribute.TexCoord1)),
                 combinableSkinnedMeshes.Any(m => m.sharedMesh.HasVertexAttribute(VertexAttribute.TexCoord2)),
@@ -4491,7 +4944,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             };
             var targetUv = Enumerable.Range(0, 8).Select(i => hasUvSet[i] ? new List<Vector4>(totalVertexCount) : null).ToArray();
             bool useColor32 = !combinableSkinnedMeshes.Any(m => m.sharedMesh.HasVertexAttribute(VertexAttribute.Color)
-                && m.sharedMesh.GetVertexAttributeFormat(VertexAttribute.Color) != VertexAttributeFormat.UNorm8);
+                                                                && m.sharedMesh.GetVertexAttributeFormat(VertexAttribute.Color) != VertexAttributeFormat.UNorm8);
             var targetColor = new List<Color>(useColor32 ? 0 : totalVertexCount);
             var targetColor32 = new List<Color32>(useColor32 ? totalVertexCount : 0);
             var targetVertices = new List<Vector3>(totalVertexCount);
@@ -4563,6 +5016,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     if (sourceBones[i] == null)
                         sourceBones[i] = rootBone;
                 }
+
                 var sourceBindPoses = mesh.bindposes;
                 var bindPoseCount = sourceBindPoses.Length;
                 if (sourceBones.Length != bindPoseCount)
@@ -4570,9 +5024,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     Debug.LogWarning($"Bone count ({sourceBones.Length}) does not match bind pose count ({bindPoseCount}) on {skinnedMesh.name}");
                     bindPoseCount = Math.Min(sourceBones.Length, bindPoseCount);
                 }
+
                 var toWorldArray = Enumerable.Range(0, bindPoseCount).Select(i =>
                     sourceBones[i].localToWorldMatrix * sourceBindPoses[i]
-                    ).ToArray();
+                ).ToArray();
                 var aabb = skinnedMesh.localBounds;
                 var m = toLocal * rootBone.localToWorldMatrix;
                 targetBounds.Encapsulate(m.MultiplyPoint3x4(aabb.extents.Multiply(1, 1, 1) + aabb.center));
@@ -4586,16 +5041,19 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 Transform NaNimationBone = null;
                 int NaNimationBoneIndex = -1;
                 if (MergeSkinnedMeshesWithNaNimation && basicMergedMeshes.Count > 1
-                        && FindAllRendererTogglePaths().Contains(currentMeshPath)
-                        && CanUseNaNimationOnMesh(currentMeshPath)) {
+                                                     && FindAllRendererTogglePaths().Contains(currentMeshPath)
+                                                     && CanUseNaNimationOnMesh(currentMeshPath))
+                {
                     NaNimationBone = new GameObject("NaNimationBone").transform;
                     var pathToRoot = currentMeshPath.Replace('/', '_');
                     var siblingNames = new HashSet<string>(transform.Cast<Transform>().Select(t => t.name));
                     var nameCandidate = "NaNimation " + pathToRoot;
                     int i = 1;
-                    while (siblingNames.Contains(nameCandidate)) {
+                    while (siblingNames.Contains(nameCandidate))
+                    {
                         nameCandidate = "NaNimation " + pathToRoot + " " + i++;
                     }
+
                     NaNimationBone.name = nameCandidate;
                     NaNimationBone.parent = transform;
                     NaNimationBone.localPosition = Vector3.zero;
@@ -4605,26 +5063,30 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     NaNimationBoneIndex = targetBoneMap[NaNimationBone] = targetBones.Count - 1;
                     targetBindPoses.Add(NaNimationBone.worldToLocalMatrix);
                     string key = "NaNimation";
-                    if (MergeSkinnedMeshesWithShaderToggle) {
+                    if (MergeSkinnedMeshesWithShaderToggle)
+                    {
                         key += $";{blobMeshID};{newPath}";
                     }
+
                     AddAnimationPathChange((currentMeshPath, "m_IsActive", typeof(GameObject)),
                         (GetPathToRoot(NaNimationBone), key, typeof(Transform)));
                     AddAnimationPathChange((currentMeshPath, "m_Enabled", typeof(SkinnedMeshRenderer)),
                         (GetPathToRoot(NaNimationBone), key, typeof(Transform)));
                     var curveBinding = EditorCurveBinding.FloatCurve(newPath, typeof(SkinnedMeshRenderer), "m_UpdateWhenOffscreen");
                     constantAnimatedValuesToAdd[curveBinding] = 0f;
-                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.ViewPosition + Vector3.forward * 0.3f + Vector3.up * 0.2f));
-                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.ViewPosition + Vector3.forward * 0.3f - Vector3.up * 0.2f));
-                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.ViewPosition + Vector3.forward * 0.3f + Vector3.right * 0.2f));
-                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.ViewPosition + Vector3.forward * 0.3f - Vector3.right * 0.2f));
-                } else if (basicMergedMeshes.Count > 1 && MergeSkinnedMeshesWithShaderToggle) {
-                    AddAnimationPathChange((currentMeshPath, "m_IsActive", typeof(GameObject)),
-                            (newPath, "material._IsActiveMesh" + blobMeshID, typeof(SkinnedMeshRenderer)));
-                    AddAnimationPathChange((currentMeshPath, "m_Enabled", typeof(SkinnedMeshRenderer)),
-                            (newPath, "material._IsActiveMesh" + blobMeshID, typeof(SkinnedMeshRenderer)));
+                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.viewPosition + Vector3.forward * 0.3f + Vector3.up * 0.2f));
+                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.viewPosition + Vector3.forward * 0.3f - Vector3.up * 0.2f));
+                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.viewPosition + Vector3.forward * 0.3f + Vector3.right * 0.2f));
+                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.viewPosition + Vector3.forward * 0.3f - Vector3.right * 0.2f));
                 }
-                
+                else if (basicMergedMeshes.Count > 1 && MergeSkinnedMeshesWithShaderToggle)
+                {
+                    AddAnimationPathChange((currentMeshPath, "m_IsActive", typeof(GameObject)),
+                        (newPath, "material._IsActiveMesh" + blobMeshID, typeof(SkinnedMeshRenderer)));
+                    AddAnimationPathChange((currentMeshPath, "m_Enabled", typeof(SkinnedMeshRenderer)),
+                        (newPath, "material._IsActiveMesh" + blobMeshID, typeof(SkinnedMeshRenderer)));
+                }
+
                 if (sourceWeights.Length != sourceVertices.Length || bindPoseCount == 0)
                 {
                     var defaultWeight = new BoneWeight
@@ -4656,17 +5118,23 @@ public class d4rkAvatarOptimizer : MonoBehaviour
 
                 if (mesh.HasVertexAttribute(VertexAttribute.Color))
                 {
-                    if (useColor32) {
+                    if (useColor32)
+                    {
                         targetColor32.AddRange(mesh.colors32);
-                    } else {
+                    }
+                    else
+                    {
                         targetColor.AddRange(mesh.colors);
                     }
                 }
                 else
                 {
-                    if (useColor32) {
+                    if (useColor32)
+                    {
                         targetColor32.AddRange(Enumerable.Repeat(new Color32(255, 255, 255, 255), sourceVertices.Length));
-                    } else {
+                    }
+                    else
+                    {
                         targetColor.AddRange(Enumerable.Repeat(Color.white, sourceVertices.Length));
                     }
                 }
@@ -4711,6 +5179,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                         AddWeighted(ref toWorld, toWorldArray[boneWeight.boneIndex2], boneWeight.weight2);
                         AddWeighted(ref toWorld, toWorldArray[boneWeight.boneIndex3], boneWeight.weight3);
                     }
+
                     sourceToWorld.Add(toWorld);
                     var vertex = sourceVertices[vertIndex];
                     var normal = sourceNormals[vertIndex];
@@ -4719,6 +5188,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     targetNormals.Add(toWorld.MultiplyVector(normal));
                     var t = toWorld.MultiplyVector(tangent);
                     targetTangents.Add(new Vector4(t.x, t.y, t.z, sourceTangents[vertIndex].w));
+
                     int GetNewBoneIndex(int oldIndex)
                     {
                         if (!bindPoseIDMap.TryGetValue(oldIndex, out int newIndex))
@@ -4726,33 +5196,42 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                             newIndex = GetNewBoneIDFromTransform(targetBones, targetBoneMap, targetBindPoses, sourceBones[oldIndex]);
                             bindPoseIDMap[oldIndex] = newIndex;
                         }
+
                         return newIndex;
                     }
+
                     boneWeight.boneIndex0 = GetNewBoneIndex(boneWeight.boneIndex0);
                     boneWeight.boneIndex1 = GetNewBoneIndex(boneWeight.boneIndex1);
                     boneWeight.boneIndex2 = GetNewBoneIndex(boneWeight.boneIndex2);
                     boneWeight.boneIndex3 = GetNewBoneIndex(boneWeight.boneIndex3);
-                    if (NaNimationBoneIndex != -1) {
+                    if (NaNimationBoneIndex != -1)
+                    {
                         var sum = boneWeight.weight0 + boneWeight.weight1 + boneWeight.weight2;
                         sum = sum == 0 ? 1 : sum;
                         boneWeight.weight0 /= sum;
                         boneWeight.weight1 /= sum;
                         boneWeight.weight2 /= sum;
                         boneWeight.weight3 = 0;
-                        if (boneWeight.weight1 == 0) {
+                        if (boneWeight.weight1 == 0)
+                        {
                             boneWeight.boneIndex1 = NaNimationBoneIndex;
                             boneWeight.weight1 = 1e-35f;
-                        } else if (boneWeight.weight2 == 0) {
+                        }
+                        else if (boneWeight.weight2 == 0)
+                        {
                             boneWeight.boneIndex2 = NaNimationBoneIndex;
                             boneWeight.weight2 = 1e-35f;
-                        } else {
+                        }
+                        else
+                        {
                             boneWeight.boneIndex3 = NaNimationBoneIndex;
                             boneWeight.weight3 = 1e-35f;
                         }
                     }
+
                     targetWeights.Add(boneWeight);
                 }
-                
+
                 for (var matID = 0; matID < skinnedMesh.sharedMaterials.Length; matID++)
                 {
                     int clampedSubMeshID = Math.Min(matID, mesh.subMeshCount - 1);
@@ -4761,11 +5240,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     {
                         indices[i] += indexOffset;
                     }
+
                     materialSlotRemap[(newPath, targetIndices.Count)] = (GetPathToRoot(skinnedMesh), matID);
                     targetIndices.Add(indices);
                     targetTopology.Add(mesh.GetTopology(clampedSubMeshID));
                 }
             }
+
             Profiler.EndSection();
 
             var blendShapeWeights = new Dictionary<string, float>();
@@ -4786,6 +5267,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             {
                 combinedMesh.colors32 = targetColor32.ToArray();
             }
+
             for (int i = 0; i < 8; i++)
             {
                 if (hasUvSet[i] && targetUv[i].Any(uv => !uv.Equals(Vector4.zero)))
@@ -4793,6 +5275,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     combinedMesh.SetUVs(i, targetUv[i]);
                 }
             }
+
             combinedMesh.bounds = combinableSkinnedMeshes[0].sharedMesh.bounds;
             combinedMesh.SetNormals(targetNormals);
             combinedMesh.SetTangents(targetTangents);
@@ -4821,11 +5304,13 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             {
                 allMergedBlendShapes.AddRange(usedBlendShapesInCombinedMesh.Select(s => new List<(string blendshape, float weight)> { (s, 1) }));
             }
-            var vertexOffset = new List<int>() {0};
+
+            var vertexOffset = new List<int>() { 0 };
             for (int i = 0; i < basicMergedMeshesList.Count - 1; i++)
             {
                 vertexOffset.Add(vertexOffset[i] + basicMergedMeshesList[i].sharedMesh.vertexCount);
             }
+
             int combinedMeshVertexCount = combinedMesh.vertexCount;
             foreach (var mergedBlendShapes in allMergedBlendShapes)
             {
@@ -4863,6 +5348,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                             targetDeltaNormals[vertIndex] = CleanUpSmallValues(toWorld.MultiplyVector(sourceDeltaNormals[k]));
                             targetDeltaTangents[vertIndex] = CleanUpSmallValues(toWorld.MultiplyVector(sourceDeltaTangents[k]));
                         }
+
                         var weight = mesh.GetBlendShapeFrameWeight(blendShapeID, j);
                         combinedMesh.AddBlendShapeFrame(name, weight, targetDeltaVertices, targetDeltaNormals, targetDeltaTangents);
                     }
@@ -4894,6 +5380,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                             blendShapeWeights[name] = skinnedMesh.GetBlendShapeWeight(blendShapeID);
                             first = false;
                         }
+
                         int meshVertexCount = mesh.vertexCount;
                         var sourceDeltaVertices = new Vector3[meshVertexCount];
                         var sourceDeltaNormals = new Vector3[meshVertexCount];
@@ -4908,60 +5395,66 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                             targetDeltaTangents[vertIndex] += CleanUpSmallValues(toWorld.MultiplyVector(sourceDeltaTangents[k]) * toMerge.weight);
                         }
                     }
+
                     combinedMesh.AddBlendShapeFrame(name, 100, targetDeltaVertices, targetDeltaNormals, targetDeltaTangents);
                 }
             }
+
             Profiler.EndSection();
-            
+
             var targetRenderer = combinableSkinnedMeshes[0];
 
-            if (avDescriptor.customEyeLookSettings.eyelidType == VRCAvatarDescriptor.EyelidType.Blendshapes
-                && avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh != null)
-            {
-                var eyeLookMeshRenderer = avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh;
-                var ids = avDescriptor.customEyeLookSettings.eyelidsBlendshapes;
-                for (int i = 0; i < ids.Length; i++)
-                {
-                    if (ids[i] < 0)
-                        continue;
-                    for (int meshID = 0; meshID < basicMergedMeshesList.Count; meshID++)
-                    {
-                        if (basicMergedMeshesList[meshID] == eyeLookMeshRenderer)
-                        {
-                            avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh = targetRenderer;
-                            ids[i] = combinedMesh.GetBlendShapeIndex(blendShapeMeshIDtoNewName[(meshID, ids[i])]);
-                        }
-                    }
-                }
-                avDescriptor.customEyeLookSettings.eyelidsBlendshapes = ids;
-            }
-
-            for (int meshID = 0; meshID < basicMergedMeshesList.Count; meshID++)
-            {
-                var oldVisemeMesh = basicMergedMeshesList[meshID];
-                if (avDescriptor.VisemeSkinnedMesh == oldVisemeMesh)
-                {
-                    avDescriptor.VisemeSkinnedMesh = targetRenderer;
-                    string CalculateNewBlendShapeName(string blendShapeName) {
-                        var blendShapeID = oldVisemeMesh.sharedMesh.GetBlendShapeIndex(blendShapeName ?? "");
-                        return blendShapeMeshIDtoNewName.TryGetValue((meshID, blendShapeID), out string newName)
-                            ? newName : $"MISSING \"{blendShapeName}\"";
-                    }
-                    avDescriptor.VisemeBlendShapes = avDescriptor.VisemeBlendShapes.Select(CalculateNewBlendShapeName).ToArray();
-                    avDescriptor.MouthOpenBlendShapeName = CalculateNewBlendShapeName(avDescriptor.MouthOpenBlendShapeName);
-                }
-            }
+            // probably don't need this lmao cause cvr uses the strings as references
+            // if (avDescriptor.customEyeLookSettings.eyelidType == VRCAvatarDescriptor.EyelidType.Blendshapes
+            //     && avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh != null)
+            // {
+            //     var eyeLookMeshRenderer = avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh;
+            //     var ids = avDescriptor.customEyeLookSettings.eyelidsBlendshapes;
+            //     for (int i = 0; i < ids.Length; i++)
+            //     {
+            //         if (ids[i] < 0)
+            //             continue;
+            //         for (int meshID = 0; meshID < basicMergedMeshesList.Count; meshID++)
+            //         {
+            //             if (basicMergedMeshesList[meshID] == eyeLookMeshRenderer)
+            //             {
+            //                 avDescriptor.customEyeLookSettings.eyelidsSkinnedMesh = targetRenderer;
+            //                 ids[i] = combinedMesh.GetBlendShapeIndex(blendShapeMeshIDtoNewName[(meshID, ids[i])]);
+            //             }
+            //         }
+            //     }
+            //     avDescriptor.customEyeLookSettings.eyelidsBlendshapes = ids;
+            // }
+            //
+            // for (int meshID = 0; meshID < basicMergedMeshesList.Count; meshID++)
+            // {
+            //     var oldVisemeMesh = basicMergedMeshesList[meshID];
+            //     if (avDescriptor.bodyMesh == oldVisemeMesh)
+            //     {
+            //         avDescriptor.bodyMesh = targetRenderer;
+            //         string CalculateNewBlendShapeName(string blendShapeName) {
+            //             var blendShapeID = oldVisemeMesh.sharedMesh.GetBlendShapeIndex(blendShapeName ?? "");
+            //             return blendShapeMeshIDtoNewName.TryGetValue((meshID, blendShapeID), out string newName)
+            //                 ? newName : $"MISSING \"{blendShapeName}\"";
+            //         }
+            //         avDescriptor.VisemeBlendShapes = avDescriptor.VisemeBlendShapes.Select(CalculateNewBlendShapeName).ToArray();
+            //         avDescriptor.MouthOpenBlendShapeName = CalculateNewBlendShapeName(avDescriptor.MouthOpenBlendShapeName);
+            //     }
+            // }
 
             var sameAnimatedProperties = GetSameAnimatedPropertiesOnMergedMesh(newPath);
-            if (basicMergedMeshes.Count > 1 && MergeSkinnedMeshesWithShaderToggle) {
+            if (basicMergedMeshes.Count > 1 && MergeSkinnedMeshesWithShaderToggle)
+            {
                 var pathA = GetPathToRoot(basicMergedMeshes[0][0]);
                 sameAnimatedProperties.UnionWith(FindSameAnimatedMaterialProperties(pathA, GetPathToRoot(basicMergedMeshes[1][0])));
-                for (int blobMeshID = 2; blobMeshID < basicMergedMeshes.Count; blobMeshID++) {
+                for (int blobMeshID = 2; blobMeshID < basicMergedMeshes.Count; blobMeshID++)
+                {
                     sameAnimatedProperties.IntersectWith(FindSameAnimatedMaterialProperties(pathA, GetPathToRoot(basicMergedMeshes[blobMeshID][0])));
                 }
             }
 
-            for (int blobMeshID = 0; blobMeshID < basicMergedMeshes.Count && basicMergedMeshes.Count > 1 && MergeSkinnedMeshesWithShaderToggle; blobMeshID++) {
+            for (int blobMeshID = 0; blobMeshID < basicMergedMeshes.Count && basicMergedMeshes.Count > 1 && MergeSkinnedMeshesWithShaderToggle; blobMeshID++)
+            {
                 var skinnedMesh = basicMergedMeshes[blobMeshID][0];
                 var oldPath = GetPathToRoot(skinnedMesh);
                 var properties = new MaterialPropertyBlock();
@@ -4971,38 +5464,54 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 properties.SetFloat($"_IsActiveMesh{blobMeshID}", isActive ? 1f : 0f);
                 properties.SetInt("d4rkAvatarOptimizer_CombinedMeshCount", basicMergedMeshes.Count);
                 var animatedMaterialPropertiesToAdd = new List<string>();
-                if (animatedMaterialProperties.TryGetValue(oldPath, out var animatedProperties)) {
-                    foreach (var animPropName in animatedProperties) {
+                if (animatedMaterialProperties.TryGetValue(oldPath, out var animatedProperties))
+                {
+                    foreach (var animPropName in animatedProperties)
+                    {
                         var propName = animPropName;
                         bool isVector = propName.EndsWith(".x");
                         bool isColor = propName.EndsWith(".r");
-                        if (isVector || isColor) {
+                        if (isVector || isColor)
+                        {
                             propName = propName.Substring(0, propName.Length - 2);
-                        } else if (propName[propName.Length - 2] == '.') {
+                        }
+                        else if (propName[propName.Length - 2] == '.')
+                        {
                             continue;
                         }
-                        if (sameAnimatedProperties.Contains(animPropName)) {
+
+                        if (sameAnimatedProperties.Contains(animPropName))
+                        {
                             continue;
                         }
-                        for (int mID = 0; mID < basicMergedMeshes.Count; mID++) {
+
+                        for (int mID = 0; mID < basicMergedMeshes.Count; mID++)
+                        {
                             string newPropertyName = $"material.d4rkAvatarOptimizer{propName}_ArrayIndex{mID}";
                             string path = GetPathToRoot(basicMergedMeshes[mID][0]);
-                            var vectorEnd = isVector ? new [] { ".x", ".y", ".z", ".w" } : isColor ? new [] { ".r", ".g", ".b", ".a" } : new [] { "" };
-                            foreach (var component in vectorEnd) {
+                            var vectorEnd = isVector ? new[] { ".x", ".y", ".z", ".w" } : isColor ? new[] { ".r", ".g", ".b", ".a" } : new[] { "" };
+                            foreach (var component in vectorEnd)
+                            {
                                 AddAnimationPathChange(
                                     (path, "material." + propName + component, typeof(SkinnedMeshRenderer)),
                                     (newPath, newPropertyName + component, typeof(SkinnedMeshRenderer)));
                             }
                         }
+
                         animatedMaterialPropertiesToAdd.Add(animPropName);
                     }
                 }
-                if (animatedMaterialPropertiesToAdd.Count > 0) {
-                    if (!fusedAnimatedMaterialProperties.TryGetValue(newPath, out animatedProperties)) {
+
+                if (animatedMaterialPropertiesToAdd.Count > 0)
+                {
+                    if (!fusedAnimatedMaterialProperties.TryGetValue(newPath, out animatedProperties))
+                    {
                         fusedAnimatedMaterialProperties[newPath] = animatedProperties = new HashSet<string>();
                     }
+
                     animatedProperties.UnionWith(animatedMaterialPropertiesToAdd);
                 }
+
                 targetRenderer.SetPropertyBlock(properties);
             }
 
@@ -5020,6 +5529,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                     }
                 }
             }
+
             targetRenderer.rootBone = targetRootBone;
             targetRenderer.sharedMesh = combinedMesh;
             targetRenderer.sharedMaterials = materials;
@@ -5096,6 +5606,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             AssetDatabase.SaveAssets();
             Profiler.EndSection();
         }
+
         allBonesAndParentsWithOriginalScale.ForEach(pair => pair.bone.localScale = pair.scale);
         transform.position = originalRootPosition;
         transform.rotation = originalRootRotation;
@@ -5105,36 +5616,33 @@ public class d4rkAvatarOptimizer : MonoBehaviour
     }
 
     private HashSet<Transform> cache_GetAllExcludedTransforms;
-    public HashSet<Transform> GetAllExcludedTransforms() {
+
+    public HashSet<Transform> GetAllExcludedTransforms()
+    {
         if (cache_GetAllExcludedTransforms != null)
             return cache_GetAllExcludedTransforms;
         var allExcludedTransforms = new HashSet<Transform>();
-        var hardCodedExclusions = new List<string>() {
-            "_VirtualLens_Root",
-        }.Select(s => GetTransformFromPath(s)).ToList();
-        hardCodedExclusions.AddRange(transform.GetComponentsInChildren<VRCContactSender>(true)
-            .Where(c => c.collisionTags.Any(t => t == "superneko.realkiss.contact.mouth"))
-            .Select(c => c.transform.parent)
-            .Where(t => t != null)
-            .Select(t => t.Cast<Transform>().FirstOrDefault(child => child.TryGetComponent(out SkinnedMeshRenderer _)))
-            .Where(t => t != null));
-        hardCodedExclusions.AddRange(FindAllPenetrators().Select(p => p.transform));
-        foreach (var excludedTransform in ExcludeTransforms.Concat(hardCodedExclusions)) {
+
+        foreach (var excludedTransform in ExcludeTransforms)
+        {
             if (excludedTransform == null)
                 continue;
             allExcludedTransforms.Add(excludedTransform);
             allExcludedTransforms.UnionWith(excludedTransform.GetAllDescendants());
         }
+
         return cache_GetAllExcludedTransforms = allExcludedTransforms;
     }
 
     private HashSet<string> cache_GetAllExcludedTransformPaths;
-    public HashSet<string> GetAllExcludedTransformPaths() {
+
+    public HashSet<string> GetAllExcludedTransformPaths()
+    {
         if (cache_GetAllExcludedTransformPaths != null)
             return cache_GetAllExcludedTransformPaths;
         return cache_GetAllExcludedTransformPaths = new HashSet<string>(GetAllExcludedTransforms().Select(t => GetPathToRoot(t)));
     }
-    
+
     HashSet<Transform> FindReferencedTransforms(Component component)
     {
         using (var serializedObject = new SerializedObject(component))
@@ -5155,16 +5663,17 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 }
                 else if (iterator.propertyType == SerializedPropertyType.ManagedReference)
                 {
-                    #if UNITY_2022_1_OR_NEWER
+#if UNITY_2022_1_OR_NEWER
                         if (!visitedIds.Add(iterator.managedReferenceId))
                         {
                             enterChildren = false;
                         }
-                    #else
-                        enterChildren = false;
-                    #endif
+#else
+                    enterChildren = false;
+#endif
                 }
             }
+
             return referencedTransforms;
         }
     }
@@ -5181,6 +5690,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 DestroyImmediate(current.gameObject);
                 continue;
             }
+
             foreach (Transform child in current)
             {
                 stack.Push(child);
@@ -5197,154 +5707,148 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         {
             if (component == null)
                 continue;
-            if (component is AudioSource audio)
-            {
-                var vrcAudioSource = audio.GetComponent<VRCSpatialAudioSource>();
-                if (vrcAudioSource != null)
-                {
-                    DestroyImmediate(vrcAudioSource);
-                }
-            }
             DestroyImmediate(component);
         }
     }
 
     private void DestroyUnusedGameObjects()
     {
-        if (!DeleteUnusedGameObjects)
-            return;
-
-        var used = new HashSet<Transform>();
-
-        var movingTransforms = FindAllMovingTransforms();
-        used.UnionWith(movingTransforms);
-        used.UnionWith(movingTransforms.Select(t => t != null ? t.parent : null));
-
-        used.Add(transform);
-        used.UnionWith(GetComponentsInChildren<Animator>(true)
-            .Select(a => a.transform.Find("Armature")).Where(t => t != null));
-        used.UnionWith(transform.Cast<Transform>().Where(t => t.name.StartsWithSimple("NaNimation ")));
-
-        foreach (var contact in GetComponentsInChildren<ContactBase>(true))
-        {
-            used.Add(contact.GetRootTransform());
-            used.Add(contact.GetRootTransform().parent);
-        }
-
-        foreach (var physBone in GetComponentsInChildren<VRCPhysBoneBase>(true))
-        {
-            used.Add(physBone.GetRootTransform());
-            used.Add(physBone.GetRootTransform().parent);
-            used.UnionWith(physBone.ignoreTransforms);
-        }
-
-        foreach (var collider in GetComponentsInChildren<VRCPhysBoneColliderBase>(true))
-        {
-            used.Add(collider.GetRootTransform());
-            used.Add(collider.GetRootTransform().parent);
-        }
-
-        foreach (var c in GetComponentsInChildren<Component>(true).Where(c => c != null && !(c is Transform)))
-        {
-            used.Add(c.transform);
-            if (c.GetType().Name.Contains("Constraint"))
-            {
-                used.Add(c.transform.parent);
-            }
-            used.UnionWith(FindReferencedTransforms(c));
-        }
-
-        // the vrc finger colliders depend on their relative position to their parent, so we need to keep their parents around too
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
-        var fingerColliders = new List<VRCAvatarDescriptor.ColliderConfig>() {
-            avDescriptor.collider_fingerIndexL,
-            avDescriptor.collider_fingerIndexR,
-            avDescriptor.collider_fingerMiddleL,
-            avDescriptor.collider_fingerMiddleR,
-            avDescriptor.collider_fingerRingL,
-            avDescriptor.collider_fingerRingR,
-            avDescriptor.collider_fingerLittleL,
-            avDescriptor.collider_fingerLittleR,
-        }.Select(c => c.transform).Where(t => t != null);
-        used.UnionWith(fingerColliders.Select(c => c.parent).Where(t => t != null));
-
-        used.UnionWith(FindAllGameObjectTogglePaths().Select(p => GetTransformFromPath(p)).Where(t => t != null));
-
-        foreach (var exclusion in GetAllExcludedTransforms())
-        {
-            if (exclusion == null)
-                continue;
-            used.Add(exclusion);
-            var current = exclusion;
-            while ((current = current.parent) != null)
-            {
-                used.Add(current);
-            }
-        }
-
-        var queue = new Queue<Transform>();
-        queue.Enqueue(transform);
-
-        while (queue.Count > 0)
-        {
-            var current = queue.Dequeue();
-            foreach (Transform child in current)
-            {
-                queue.Enqueue(child);
-            }
-            if (!used.Contains(current))
-            {
-                foreach (var child in current.Cast<Transform>().ToArray())
-                {
-                    child.parent = current.parent;
-                    child.name = $"{current.name}_{child.name}";
-                }
-                DestroyImmediate(current.gameObject);
-            }
-        }
+        // I do not support this feature right now, because handling magica cloth is pain
+        return;
+        // if (!DeleteUnusedGameObjects)
+        //     return;
+        //
+        // var used = new HashSet<Transform>();
+        //
+        // var movingTransforms = FindAllMovingTransforms();
+        // used.UnionWith(movingTransforms);
+        // used.UnionWith(movingTransforms.Select(t => t != null ? t.parent : null));
+        //
+        // used.Add(transform);
+        // used.UnionWith(GetComponentsInChildren<Animator>(true)
+        //     .Select(a => a.transform.Find("Armature")).Where(t => t != null));
+        // used.UnionWith(transform.Cast<Transform>().Where(t => t.name.StartsWithSimple("NaNimation ")));
+        //
+        // foreach (var contact in GetComponentsInChildren<ContactBase>(true))
+        // {
+        //     used.Add(contact.GetRootTransform());
+        //     used.Add(contact.GetRootTransform().parent);
+        // }
+        //
+        // foreach (var physBone in GetComponentsInChildren<VRCPhysBoneBase>(true))
+        // {
+        //     used.Add(physBone.GetRootTransform());
+        //     used.Add(physBone.GetRootTransform().parent);
+        //     used.UnionWith(physBone.ignoreTransforms);
+        // }
+        //
+        // foreach (var collider in GetComponentsInChildren<VRCPhysBoneColliderBase>(true))
+        // {
+        //     used.Add(collider.GetRootTransform());
+        //     used.Add(collider.GetRootTransform().parent);
+        // }
+        //
+        // foreach (var c in GetComponentsInChildren<Component>(true).Where(c => c != null && !(c is Transform)))
+        // {
+        //     used.Add(c.transform);
+        //     if (c.GetType().Name.Contains("Constraint"))
+        //     {
+        //         used.Add(c.transform.parent);
+        //     }
+        //     used.UnionWith(FindReferencedTransforms(c));
+        // }
+        //
+        // // the vrc finger colliders depend on their relative position to their parent, so we need to keep their parents around too
+        // var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+        // var fingerColliders = new List<VRCAvatarDescriptor.ColliderConfig>() {
+        //     avDescriptor.collider_fingerIndexL,
+        //     avDescriptor.collider_fingerIndexR,
+        //     avDescriptor.collider_fingerMiddleL,
+        //     avDescriptor.collider_fingerMiddleR,
+        //     avDescriptor.collider_fingerRingL,
+        //     avDescriptor.collider_fingerRingR,
+        //     avDescriptor.collider_fingerLittleL,
+        //     avDescriptor.collider_fingerLittleR,
+        // }.Select(c => c.transform).Where(t => t != null);
+        // used.UnionWith(fingerColliders.Select(c => c.parent).Where(t => t != null));
+        //
+        // used.UnionWith(FindAllGameObjectTogglePaths().Select(p => GetTransformFromPath(p)).Where(t => t != null));
+        //
+        // foreach (var exclusion in GetAllExcludedTransforms())
+        // {
+        //     if (exclusion == null)
+        //         continue;
+        //     used.Add(exclusion);
+        //     var current = exclusion;
+        //     while ((current = current.parent) != null)
+        //     {
+        //         used.Add(current);
+        //     }
+        // }
+        //
+        // var queue = new Queue<Transform>();
+        // queue.Enqueue(transform);
+        //
+        // while (queue.Count > 0)
+        // {
+        //     var current = queue.Dequeue();
+        //     foreach (Transform child in current)
+        //     {
+        //         queue.Enqueue(child);
+        //     }
+        //     if (!used.Contains(current))
+        //     {
+        //         foreach (var child in current.Cast<Transform>().ToArray())
+        //         {
+        //             child.parent = current.parent;
+        //             child.name = $"{current.name}_{child.name}";
+        //         }
+        //         DestroyImmediate(current.gameObject);
+        //     }
+        // }
     }
 
-    private void MoveRingFingerColliderToFeet()
-    {
-        if (!UseRingFingerAsFootCollider)
-            return;
-        var avDescriptor = GetComponent<VRCAvatarDescriptor>();
-
-        var collider = avDescriptor.collider_footL;
-        collider.state = VRCAvatarDescriptor.ColliderConfig.State.Custom;
-        collider.height -= collider.radius * 2f;
-        var parent = new GameObject("leftFootColliderRoot");
-        parent.transform.parent = collider.transform;
-        parent.transform.localRotation = collider.rotation;
-        parent.transform.localPosition = collider.position + collider.rotation * (-(collider.height * 0.5f) * Vector3.up);
-        parent.transform.localScale = Vector3.one;
-        var leaf = new GameObject("leftFootColliderLeaf");
-        leaf.transform.parent = parent.transform;
-        leaf.transform.localPosition = new Vector3(0, collider.height, 0);
-        leaf.transform.localRotation = Quaternion.identity;
-        leaf.transform.localScale = Vector3.one;
-        collider.transform = leaf.transform;
-        avDescriptor.collider_fingerRingL = collider;
-
-        collider = avDescriptor.collider_footR;
-        collider.state = VRCAvatarDescriptor.ColliderConfig.State.Custom;
-        collider.height -= collider.radius * 2f;
-        parent = new GameObject("rightFootColliderRoot");
-        parent.transform.parent = collider.transform;
-        parent.transform.localRotation = collider.rotation;
-        parent.transform.localPosition = collider.position + collider.rotation * (-(collider.height * 0.5f) * Vector3.up);
-        parent.transform.localScale = Vector3.one;
-        leaf = new GameObject("rightFootColliderLeaf");
-        leaf.transform.parent = parent.transform;
-        leaf.transform.localPosition = new Vector3(0, collider.height, 0);
-        leaf.transform.localRotation = Quaternion.identity;
-        leaf.transform.localScale = Vector3.one;
-        collider.transform = leaf.transform;
-        avDescriptor.collider_fingerRingR = collider;
-
-        // disable collider foldout in the inspector because it resets the collider transform
-        EditorPrefs.SetBool("VRCSDK3_AvatarDescriptorEditor3_CollidersFoldout", false);
-    }
+    // private void MoveRingFingerColliderToFeet()
+    // {
+    //     if (!UseRingFingerAsFootCollider)
+    //         return;
+    //     var avDescriptor = GetComponent<VRCAvatarDescriptor>();
+    //
+    //     var collider = avDescriptor.collider_footL;
+    //     collider.state = VRCAvatarDescriptor.ColliderConfig.State.Custom;
+    //     collider.height -= collider.radius * 2f;
+    //     var parent = new GameObject("leftFootColliderRoot");
+    //     parent.transform.parent = collider.transform;
+    //     parent.transform.localRotation = collider.rotation;
+    //     parent.transform.localPosition = collider.position + collider.rotation * (-(collider.height * 0.5f) * Vector3.up);
+    //     parent.transform.localScale = Vector3.one;
+    //     var leaf = new GameObject("leftFootColliderLeaf");
+    //     leaf.transform.parent = parent.transform;
+    //     leaf.transform.localPosition = new Vector3(0, collider.height, 0);
+    //     leaf.transform.localRotation = Quaternion.identity;
+    //     leaf.transform.localScale = Vector3.one;
+    //     collider.transform = leaf.transform;
+    //     avDescriptor.collider_fingerRingL = collider;
+    //
+    //     collider = avDescriptor.collider_footR;
+    //     collider.state = VRCAvatarDescriptor.ColliderConfig.State.Custom;
+    //     collider.height -= collider.radius * 2f;
+    //     parent = new GameObject("rightFootColliderRoot");
+    //     parent.transform.parent = collider.transform;
+    //     parent.transform.localRotation = collider.rotation;
+    //     parent.transform.localPosition = collider.position + collider.rotation * (-(collider.height * 0.5f) * Vector3.up);
+    //     parent.transform.localScale = Vector3.one;
+    //     leaf = new GameObject("rightFootColliderLeaf");
+    //     leaf.transform.parent = parent.transform;
+    //     leaf.transform.localPosition = new Vector3(0, collider.height, 0);
+    //     leaf.transform.localRotation = Quaternion.identity;
+    //     leaf.transform.localScale = Vector3.one;
+    //     collider.transform = leaf.transform;
+    //     avDescriptor.collider_fingerRingR = collider;
+    //
+    //     // disable collider foldout in the inspector because it resets the collider transform
+    //     EditorPrefs.SetBool("VRCSDK3_AvatarDescriptorEditor3_CollidersFoldout", false);
+    // }
 
     private void ConvertStaticMeshesToSkinnedMeshes()
     {
@@ -5374,8 +5878,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         }
     }
 
-    public class MaterialAssetComparer : IEqualityComparer<Material> {
-        public bool Equals(Material a, Material b) {
+    public class MaterialAssetComparer : IEqualityComparer<Material>
+    {
+        public bool Equals(Material a, Material b)
+        {
             if (a == b)
                 return true;
             if (a == null || b == null)
@@ -5390,7 +5896,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour
                 return false;
             if (a.globalIlluminationFlags != b.globalIlluminationFlags)
                 return false;
-            
+
             var aKeywords = a.shaderKeywords;
             var bKeywords = b.shaderKeywords;
             if (aKeywords.Length != bKeywords.Length)
@@ -5400,64 +5906,83 @@ public class d4rkAvatarOptimizer : MonoBehaviour
             if (!aKeywords.SequenceEqual(bKeywords))
                 return false;
 
-            for (int i = 0; i < a.shader.passCount; i++) {
+            for (int i = 0; i < a.shader.passCount; i++)
+            {
                 var lightModeValue = a.shader.FindPassTagValue(i, new ShaderTagId("LightMode"));
-                if (!string.IsNullOrEmpty(lightModeValue.name)) {
-                    if (a.GetShaderPassEnabled(lightModeValue.name) != b.GetShaderPassEnabled(lightModeValue.name)) {
+                if (!string.IsNullOrEmpty(lightModeValue.name))
+                {
+                    if (a.GetShaderPassEnabled(lightModeValue.name) != b.GetShaderPassEnabled(lightModeValue.name))
+                    {
                         return false;
                     }
                 }
             }
 
-            string[] aFloats = a.GetPropertyNames(MaterialPropertyType.Float);
-            string[] bFloats = b.GetPropertyNames(MaterialPropertyType.Float);
-            if (!aFloats.SequenceEqual(bFloats))
-                return false;
-            if (!aFloats.Select(x => a.GetFloat(x)).SequenceEqual(bFloats.Select(x => b.GetFloat(x))))
-                return false;
+            Shader shader = a.shader;
+            int propertyCount = ShaderUtil.GetPropertyCount(shader);
 
-            string[] aInts = a.GetPropertyNames(MaterialPropertyType.Int);
-            string[] bInts = b.GetPropertyNames(MaterialPropertyType.Int);
-            if (!aInts.SequenceEqual(bInts))
-                return false;
-            if (!aInts.Select(x => a.GetInteger(x)).SequenceEqual(bInts.Select(x => b.GetInteger(x))))
-                return false;
+            for (int i = 0; i < propertyCount; i++)
+            {
+                var type = ShaderUtil.GetPropertyType(shader, i);
+                var name = ShaderUtil.GetPropertyName(shader, i);
 
-            string[] aVectors = a.GetPropertyNames(MaterialPropertyType.Vector);
-            string[] bVectors = b.GetPropertyNames(MaterialPropertyType.Vector);
-            if (!aVectors.SequenceEqual(bVectors))
-                return false;
-            if (!aVectors.Select(x => a.GetVector(x)).SequenceEqual(bVectors.Select(x => b.GetVector(x))))
-                return false;
+                bool hasA = a.HasProperty(name);
+                bool hasB = b.HasProperty(name);
+                if (hasA != hasB)
+                    return false;
+                if (!hasA)
+                    continue;
 
-            string[] aTextures = a.GetPropertyNames(MaterialPropertyType.Texture);
-            string[] bTextures = b.GetPropertyNames(MaterialPropertyType.Texture);
-            if (!aTextures.SequenceEqual(bTextures))
-                return false;
-            if (!aTextures.Select(x => a.GetTexture(x)).SequenceEqual(bTextures.Select(x => b.GetTexture(x))))
-                return false;
+                switch (type)
+                {
+                    case ShaderUtil.ShaderPropertyType.Float:
+                    case ShaderUtil.ShaderPropertyType.Range:
+                        if (a.GetFloat(name) != b.GetFloat(name))
+                            return false;
+                        break;
 
-            string[] aMatrices = a.GetPropertyNames(MaterialPropertyType.Matrix);
-            string[] bMatrices = b.GetPropertyNames(MaterialPropertyType.Matrix);
-            if (!aMatrices.SequenceEqual(bMatrices))
-                return false;
-            if (!aMatrices.Select(x => a.GetMatrix(x)).SequenceEqual(bMatrices.Select(x => b.GetMatrix(x))))
-                return false;
+                    case ShaderUtil.ShaderPropertyType.Int:
+                        if (a.GetInteger(name) != b.GetInteger(name))
+                            return false;
+                        break;
+
+                    case ShaderUtil.ShaderPropertyType.Vector:
+                        if (a.GetVector(name) != b.GetVector(name))
+                            return false;
+                        break;
+
+                    case ShaderUtil.ShaderPropertyType.Color:
+                        if (a.GetColor(name) != b.GetColor(name))
+                            return false;
+                        break;
+
+                    case ShaderUtil.ShaderPropertyType.TexEnv:
+                        if (a.GetTexture(name) != b.GetTexture(name))
+                            return false;
+                        break;
+                }
+            }
 
             return true;
         }
 
-        public int GetHashCode(Material m) {
+        public int GetHashCode(Material m)
+        {
             int hash = m.shader.GetHashCode() ^ m.renderQueue;
-            if (m.HasTexture("_MainTex")) {
+            if (m.HasTexture("_MainTex"))
+            {
                 var tex = m.GetTexture("_MainTex");
-                if (tex != null) {
+                if (tex != null)
+                {
                     hash ^= tex.GetHashCode();
                 }
             }
-            if (m.HasProperty("_Color")) {
+
+            if (m.HasProperty("_Color"))
+            {
                 hash ^= m.GetColor("_Color").GetHashCode();
             }
+
             return hash;
         }
     }
@@ -5467,25 +5992,31 @@ public class d4rkAvatarOptimizer : MonoBehaviour
         var allRenderers = GetComponentsInChildren<Renderer>(true);
         var exclusions = GetAllExcludedTransforms();
         allRenderers = allRenderers.Where(r => !exclusions.Contains(r.transform)).ToArray();
-        
+
         var allUsedMaterials = allRenderers.SelectMany(x => x.sharedMaterials).Where(m => m != null).Distinct().ToArray();
         var materialGroups = allUsedMaterials.GroupBy(x => x, new MaterialAssetComparer()).ToList();
 
         var deduplicatedMaterialLookup = new Dictionary<Material, Material>();
-        foreach (var group in materialGroups) {
+        foreach (var group in materialGroups)
+        {
             Material finalMaterial = group.Key;
-            foreach (var mat in group) {
+            foreach (var mat in group)
+            {
                 deduplicatedMaterialLookup[mat] = finalMaterial;
             }
         }
 
-        foreach (var renderer in allRenderers) {
+        foreach (var renderer in allRenderers)
+        {
             var materials = renderer.sharedMaterials;
-            for (int i = 0; i < materials.Length; i++) {
-                if (materials[i] != null && deduplicatedMaterialLookup.TryGetValue(materials[i], out var newMaterial)) {
+            for (int i = 0; i < materials.Length; i++)
+            {
+                if (materials[i] != null && deduplicatedMaterialLookup.TryGetValue(materials[i], out var newMaterial))
+                {
                     materials[i] = newMaterial;
                 }
             }
+
             renderer.sharedMaterials = materials;
         }
     }

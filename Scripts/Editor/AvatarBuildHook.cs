@@ -1,22 +1,18 @@
 ﻿#if UNITY_EDITOR
-#if HAS_IEDITOR_ONLY
 using System;
+using CVR.CCKEditor.ContentBuilder;
 using UnityEngine;
 using UnityEditor;
-using VRC.SDKBase.Editor.BuildPipeline;
 
 namespace d4rkpl4y3r.AvatarOptimizer
 {
     [InitializeOnLoad]
-    public class AvatarBuildHook : IVRCSDKPreprocessAvatarCallback
+    public class AvatarBuildHook : CCKBuildProcessor
     {
         // Modular Avatar is at -25, we want to be after that. However usually vrcsdk removes IEditorOnly at -1024.
         // MA patches that to happen last so we can only be at -15 if MA is installed otherwise our component will be removed before getting run.
-        #if MODULAR_AVATAR_EXISTS
-        public int callbackOrder => -15;
-        #else
-        public int callbackOrder => -1025;
-        #endif
+        public override int CallbackOrder => -15;
+
 
         static private bool didRunInPlayMode = false;
         [InitializeOnEnterPlayMode]
@@ -25,7 +21,8 @@ namespace d4rkpl4y3r.AvatarOptimizer
             didRunInPlayMode = false;
         }
 
-        public bool OnPreprocessAvatar(GameObject avatarGameObject)
+        
+        public override void OnPreProcessAvatar(GameObject avatarGameObject)
         {
             var optimizer = avatarGameObject.GetComponent<d4rkAvatarOptimizer>();
             if (optimizer == null && AvatarOptimizerSettings.DoOptimizeWithDefaultSettingsWhenNoComponent)
@@ -37,7 +34,7 @@ namespace d4rkpl4y3r.AvatarOptimizer
             }
             if (optimizer == null || !optimizer.ApplyOnUpload)
             {
-                return true;
+                return;
             }
             try
             {
@@ -45,25 +42,25 @@ namespace d4rkpl4y3r.AvatarOptimizer
                 {
                     if (!AvatarOptimizerSettings.DoOptimizeInPlayMode)
                     {
-                        return true;
+                        return;
                     }
                     else if (didRunInPlayMode)
                     {
                         Debug.LogWarning($"Only one avatar can be optimized per play mode session. Skipping optimization of {avatarGameObject.name}");
-                        return true;
+                        return;
                     }
                 }
                 didRunInPlayMode = Application.isPlaying;
                 optimizer.Optimize();
-                return true;
+                return;
             }
             catch (Exception e)
             {
-                Debug.LogError(e);
-                return false;
+                Debug.LogException(e);
+                throw;
+                return;
             }
         }
     }
 }
-#endif
 #endif

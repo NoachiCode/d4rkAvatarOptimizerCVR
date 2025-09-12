@@ -1,14 +1,11 @@
 ﻿#if UNITY_EDITOR
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
+using ABI.CCK.Components;
 using d4rkpl4y3r.AvatarOptimizer.Extensions;
 using UnityEditor;
 using UnityEditor.Animations;
 using UnityEngine;
-using VRC.SDK3.Avatars.Components;
-using VRC.SDKBase;
-using BlendableLayer = VRC.SDKBase.VRC_AnimatorLayerControl.BlendableLayer;
 
 namespace d4rkpl4y3r.AvatarOptimizer
 {
@@ -48,7 +45,6 @@ namespace d4rkpl4y3r.AvatarOptimizer
             target.name = $"{source.name}(Optimized)";
             var optimizer = new AnimatorOptimizer(target, source);
             optimizer.fxLayerMap = new Dictionary<int, int>(fxLayerMap);
-            optimizer.FixAllLayerControlBehaviours();
             return target;
         }
 
@@ -142,52 +138,7 @@ namespace d4rkpl4y3r.AvatarOptimizer
 
             return target;
         }
-
-        private void FixAllLayerControlBehaviours()
-        {
-            var targetLayers = target.layers;
-            for (int i = 0; i < targetLayers.Length; i++)
-            {
-                FixLayerControlBehavioursInStateMachine(targetLayers[i].stateMachine);
-            }
-            EditorUtility.SetDirty(target);
-        }
-
-        private void FixLayerControlBehavioursInStateMachine(AnimatorStateMachine stateMachine)
-        {
-            var behaviours = stateMachine.behaviours;
-            for (int i = 0; i < behaviours.Length; i++)
-            {
-                FixLayerControlBehaviour(behaviours[i]);
-            }
-            var stateMachines = stateMachine.stateMachines;
-            for (int i = 0; i < stateMachines.Length; i++)
-            {
-                FixLayerControlBehavioursInStateMachine(stateMachines[i].stateMachine);
-            }
-            var states = stateMachine.states;
-            for (int i = 0; i < states.Length; i++)
-            {
-                behaviours = states[i].state.behaviours;
-                for (int j = 0; j < behaviours.Length; j++)
-                {
-                    FixLayerControlBehaviour(behaviours[j]);
-                }
-            }
-        }
-
-        private void FixLayerControlBehaviour(StateMachineBehaviour behaviour)
-        {
-            if (behaviour is VRC_AnimatorLayerControl layerControl)
-            {
-                if (layerControl.playable == BlendableLayer.FX && fxLayerMap.TryGetValue(layerControl.layer, out int newLayer))
-                {
-                    layerControl.layer = newLayer;
-                    EditorUtility.SetDirty(layerControl);
-                }
-            }
-        }
-
+        
         private AnimationClip CloneAndFlipCurves(AnimationClip clip)
         {
             var newClip = GameObject.Instantiate(clip);
@@ -598,103 +549,36 @@ namespace d4rkpl4y3r.AvatarOptimizer
             {
                 throw new System.ArgumentException("2 state machine behaviours that should be of the same type are not.");
             }
+
             switch (n)
             {
-                case VRCAnimatorLayerControl l:
-                    {
-                        var o = old as VRCAnimatorLayerControl;
-                        l.ApplySettings = o.ApplySettings;
-                        l.blendDuration = o.blendDuration;
-                        l.debugString = o.debugString;
-                        l.goalWeight = o.goalWeight;
-                        l.layer = o.layer;
-                        l.playable = o.playable;
-                        if (l.playable == BlendableLayer.FX && fxLayerMap.TryGetValue(o.layer, out int newLayer))
-                        {
-                            l.layer = newLayer;
-                        }
-                        break;
-                    }
-                case VRCAnimatorLocomotionControl l:
-                    {
-                        var o = old as VRCAnimatorLocomotionControl;
-                        l.ApplySettings = o.ApplySettings;
-                        l.debugString = o.debugString;
-                        l.disableLocomotion = o.disableLocomotion;
-                        break;
-                    }
-                case VRCAnimatorTemporaryPoseSpace l:
-                    {
-                        var o = old as VRCAnimatorTemporaryPoseSpace;
-                        l.ApplySettings = o.ApplySettings;
-                        l.debugString = o.debugString;
-                        l.delayTime = o.delayTime;
-                        l.enterPoseSpace = o.enterPoseSpace;
-                        l.fixedDelay = o.fixedDelay;
-                        break;
-                    }
-                case VRCAnimatorTrackingControl l:
-                    {
-                        var o = old as VRCAnimatorTrackingControl;
-                        l.ApplySettings = o.ApplySettings;
-                        l.debugString = o.debugString;
-                        l.trackingEyes = o.trackingEyes;
-                        l.trackingHead = o.trackingHead;
-                        l.trackingHip = o.trackingHip;
-                        l.trackingLeftFingers = o.trackingLeftFingers;
-                        l.trackingLeftFoot = o.trackingLeftFoot;
-                        l.trackingLeftHand = o.trackingLeftHand;
-                        l.trackingMouth = o.trackingMouth;
-                        l.trackingRightFingers = o.trackingRightFingers;
-                        l.trackingRightFoot = o.trackingRightFoot;
-                        l.trackingRightHand = o.trackingRightHand;
-                        break;
-                    }
-                case VRCAvatarParameterDriver l:
-                    {
-                        var d = old as VRCAvatarParameterDriver;
-                        l.debugString = d.debugString;
-                        l.localOnly = d.localOnly;
-                        l.isLocalPlayer = d.isLocalPlayer;
-                        l.initialized = d.initialized;
-                        l.parameters = d.parameters.ConvertAll(p =>
-                        {
-                            return new VRC_AvatarParameterDriver.Parameter 
-                            { 
-                                name = p.name, 
-                                value = p.value, 
-                                chance = p.chance, 
-                                valueMin = p.valueMin, 
-                                valueMax = p.valueMax, 
-                                type = p.type, 
-                                source = p.source, 
-                                convertRange = p.convertRange, 
-                                destMax = p.destMax, 
-                                destMin = p.destMin, 
-                                destParam = p.destParam, 
-                                sourceMax = p.sourceMax, 
-                                sourceMin = p.sourceMin, 
-                                sourceParam = p.sourceParam
-                            };
-                        });
-                        break;
-                    }
-                case VRCPlayableLayerControl l:
-                    {
-                        var o = old as VRCPlayableLayerControl;
-                        l.ApplySettings = o.ApplySettings;
-                        l.blendDuration = o.blendDuration;
-                        l.debugString = o.debugString;
-                        l.goalWeight = o.goalWeight;
-                        l.layer = o.layer;
-                        l.outputParamHash = o.outputParamHash;
-                        break;
-                    }
+                case AnimatorDriver l:
+                {
+                    var o = old as AnimatorDriver;
+                    l.EnterTasks = o.EnterTasks;
+                    l.ExitTasks = o.ExitTasks;
+                    l.localOnly = o.localOnly;
+                    break;
+                }
+                case StateMachineCallbackSender l:
+                {
+                    var o = old as StateMachineCallbackSender;
+                    l.localOnly = o.localOnly;
+                    l.receiverPath = o.receiverPath;
+                    break;
+                }
+                case BodyControl l:
+                {
+                    var o = old as BodyControl;
+                    l.EnterTasks = o.EnterTasks;
+                    l.ExitTasks = o.ExitTasks;
+                    break;
+                }
                 default:
-                    {
-                        EditorUtility.CopySerialized(old, n);
-                        break;
-                    }
+                {
+                    EditorUtility.CopySerialized(old, n);
+                    break;
+                }
             }
         }
 
