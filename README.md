@@ -1,3 +1,5 @@
+**This is the original README. If you’d like adapt it for CVR or improve it, feel free to open a PR.**
+
 # d4rkAvatarOptimizer
 d4rkpl4y3r's VRChat avatar 3.0 optimizer that aims to reduce skinned mesh & material count.
 
