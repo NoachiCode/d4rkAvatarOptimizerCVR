@@ -5047,10 +5047,10 @@ public class d4rkAvatarOptimizer : MonoBehaviour, ICCKEditorOnly
                         (GetPathToRoot(NaNimationBone), key, typeof(Transform)));
                     var curveBinding = EditorCurveBinding.FloatCurve(newPath, typeof(SkinnedMeshRenderer), "m_UpdateWhenOffscreen");
                     constantAnimatedValuesToAdd[curveBinding] = 0f;
-                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.ViewPosition + Vector3.forward * 0.3f + Vector3.up * 0.2f));
-                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.ViewPosition + Vector3.forward * 0.3f - Vector3.up * 0.2f));
-                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.ViewPosition + Vector3.forward * 0.3f + Vector3.right * 0.2f));
-                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.ViewPosition + Vector3.forward * 0.3f - Vector3.right * 0.2f));
+                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.viewPosition + Vector3.forward * 0.3f + Vector3.up * 0.2f));
+                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.viewPosition + Vector3.forward * 0.3f - Vector3.up * 0.2f));
+                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.viewPosition + Vector3.forward * 0.3f + Vector3.right * 0.2f));
+                    targetBounds.Encapsulate(toLocal.MultiplyPoint3x4(avDescriptor.viewPosition + Vector3.forward * 0.3f - Vector3.right * 0.2f));
                 }
                 else if (basicMergedMeshes.Count > 1 && MergeSkinnedMeshesWithShaderToggle)
                 {
