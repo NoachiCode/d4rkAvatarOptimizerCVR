@@ -40,6 +40,7 @@ namespace d4rkpl4y3r.AvatarOptimizer
             public HashSet<string> shaderLabParams = new HashSet<string>();
             public string defaultValue;
             public bool hasGammaTag = false;
+            public bool doNotLock = false;
         }
         public class Function
         {
@@ -677,8 +678,8 @@ namespace d4rkpl4y3r.AvatarOptimizer
                             endInsideTagIndex = charIndex + 1;
                         charIndex++;
                     }
-                    if (endInsideTagIndex - startInsideTagIndex <= 5) {
-                        // currently we only care about [hdr] and [gamma] tags
+                    if (endInsideTagIndex - startInsideTagIndex <= 10) {
+                        // currently we only care about [hdr], [gamma] & [donotlock] tags
                         tags.Add(line.Substring(startInsideTagIndex, endInsideTagIndex - startInsideTagIndex));
                     }
                     charIndex++;
@@ -740,12 +741,16 @@ namespace d4rkpl4y3r.AvatarOptimizer
             output.hasGammaTag = false;
             bool hasHdrTag = false;
             for (int i = 0; i < tags.Count; i++) {
-                switch (tags[i].ToLowerInvariant()) {
+                switch (tags[i].ToLowerInvariant())
+                {
                     case "gamma":
                         output.hasGammaTag = true;
                         break;
                     case "hdr":
                         hasHdrTag = true;
+                        break;
+                    case "donotlock":
+                        output.doNotLock = true;
                         break;
                 }
             }
@@ -1604,10 +1609,11 @@ namespace d4rkpl4y3r.AvatarOptimizer
         private HashSet<string> texturesToCallSoTheSamplerDoesntDisappear;
         private List<string> setKeywords;
         private int curlyBraceDepth = 0;
-        private string sanitizedMaterialName;
+        private string sanitizedShaderName;
         private bool stripShadowVariants = false;
         private bool inlineReplaceConstants = false;
         private Dictionary<string, string> constantPropertyValues = new Dictionary<string, string>();
+        private Dictionary<string, string> variableTypesThisPass = new Dictionary<string, string>();
         private OptimizedShader optimizedShader = new OptimizedShader();
 
         private ShaderOptimizer() {}
@@ -1624,7 +1630,6 @@ namespace d4rkpl4y3r.AvatarOptimizer
             Dictionary<string, string> animatedPropertyValues = null,
             List<string> setKeywords = null,
             Dictionary<string, bool> poiUsedPropertyDefines = null,
-            string sanitizedMaterialName = null,
             bool stripShadowVariants = false,
             Dictionary<string, bool[]> animatedPropertyOnMeshID = null
             )
@@ -1657,7 +1662,7 @@ namespace d4rkpl4y3r.AvatarOptimizer
                 poiUsedPropertyDefines = poiUsedPropertyDefines ?? new Dictionary<string, bool>(),
                 animatedPropertyValues = animatedPropertyValues ?? new Dictionary<string, string>(),
                 setKeywords = setKeywords ?? new List<string>(),
-                sanitizedMaterialName = sanitizedMaterialName ?? Path.GetFileNameWithoutExtension(source.filePath),
+                sanitizedShaderName = $"s_{Path.GetFileNameWithoutExtension(source.filePath)}",
                 stripShadowVariants = stripShadowVariants,
                 animatedPropertyOnMeshID = animatedPropertyOnMeshID ?? new Dictionary<string, bool[]>()
             };
@@ -1671,7 +1676,12 @@ namespace d4rkpl4y3r.AvatarOptimizer
                     continue;
                 if (optimizer.arrayPropertyValues.ContainsKey(staticValues.Key))
                     continue;
-                optimizer.constantPropertyValues[staticValues.Key] = $"({staticValues.Value})";
+                if (source.propertyTable.TryGetValue(staticValues.Key, out var prop))
+                {
+                    if (prop.doNotLock)
+                        continue;
+                }
+                optimizer.constantPropertyValues[staticValues.Key] = staticValues.Value;
             }
             try
             {
@@ -1707,7 +1717,11 @@ namespace d4rkpl4y3r.AvatarOptimizer
                     var chunk = line.Substring(currentChunkStart, i - currentChunkStart);
                     if (inIdentifier && constantPropertyValues.TryGetValue(chunk, out var replacement))
                     {
-                        sb.Append(replacement);
+                        if (variableTypesThisPass.TryGetValue(chunk, out var type))
+                        {
+                            replacement = $"({type}){replacement}";
+                        }
+                        sb.Append($"({replacement})");
                         didReplaceSomething = true;
                     }
                     else
@@ -2406,6 +2420,7 @@ namespace d4rkpl4y3r.AvatarOptimizer
         {
             target.Add($"#pragma warning (disable : 3557) // loop only executes for 1 iteration(s), forcing loop to unroll");
             target.Add($"#pragma warning (disable : 4008) // A floating point division by zero occurred.");
+            target.Add($"#pragma warning (disable : 3554) // The attribute is unknown or invalid for the specified statement.");
         }
 
         private void InjectOptimizerDefines()
@@ -3173,6 +3188,7 @@ namespace d4rkpl4y3r.AvatarOptimizer
                         var type = match.type;
                         foreach (var name in match.names)
                         {
+                            variableTypesThisPass[name] = type;
                             bool isTextureSamplerState = (type == "SamplerState" || type == "sampler") && name.StartsWithSimple("sampler");
                             string referencedTexture = isTextureSamplerState ? name.Substring(7) : null;
                             if (isTextureSamplerState && !texturesToReplaceCalls.Contains(referencedTexture))
@@ -3496,6 +3512,7 @@ namespace d4rkpl4y3r.AvatarOptimizer
                 {
                     passID = int.Parse(line.Substring(6));
                     currentPass = parsedShader.passes[passID];
+                    variableTypesThisPass.Clear();
                     alreadyIncludedFiles.Clear();
                     alreadyIncludedFiles.Push(new HashSet<string>());
                     knownDefines.Clear();
@@ -3541,7 +3558,7 @@ namespace d4rkpl4y3r.AvatarOptimizer
                     {
                         throw new ShaderAnalyzer.ParserException($"Unbalanced curly braces in {parsedShader.name} pass {passID}");
                     }
-                    var includeName = $"{sanitizedMaterialName}_{GetMD5Hash(output).Substring(0, 8)}" + (line == "CGPROGRAM" ? ".cginc" : ".hlsl");
+                    var includeName = $"{sanitizedShaderName}_{GetMD5Hash(output)[..12]}" + (line == "CGPROGRAM" ? ".cginc" : ".hlsl");
                     outputIncludes.Add((includeName, output));
                     output = pragmaOutput;
                     output.Add($"#include \"{includeName}\"");
@@ -3579,7 +3596,7 @@ namespace d4rkpl4y3r.AvatarOptimizer
                 if (texturesToMerge.Contains(prop.name))
                 {
                     int index = prop.type.LastIndexOf("2D");
-                    prop.type = prop.type.Substring(0, index) + "2DArray" + prop.type.Substring(index + 2);
+                    prop.type = prop.type.Insert(index + 2, "Array");
                     if (prop.name == "_MainTex")
                         prop.name = "_MainTexButNotQuiteSoThatUnityDoesntCry";
                 }
@@ -3588,10 +3605,16 @@ namespace d4rkpl4y3r.AvatarOptimizer
             }
             output.InsertRange(propertyBlockInsertionIndex, propertyBlock);
             var shaderHash = GetMD5Hash(output);
-            optimizedShader.files = new List<(string name, List<string> lines)>();
-            optimizedShader.files.Add(("Shader", output));
+            // add the first 4 characters of the overall shader hash to the include filenames so that the includes get sorted right below their respective shaders
+            outputIncludes = outputIncludes.Select(oi => {
+                var underscoreIndex = oi.name.LastIndexOf('_');
+                var newName = oi.name.Insert(underscoreIndex, $"_{shaderHash[..4]}");
+                output = output.Select(line => line.Replace(oi.name, newName)).ToList();
+                return (newName, oi.lines);
+            }).ToList();
+            optimizedShader.files = new() { ("Shader", output) };
             optimizedShader.files.AddRange(outputIncludes);
-            optimizedShader.SetName($"{sanitizedMaterialName} {shaderHash.Substring(0, 8)}");
+            optimizedShader.SetName($"{sanitizedShaderName}_{shaderHash[..4]} {shaderHash[4..12]}");
         }
     }
 }

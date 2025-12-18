@@ -1,3 +1,46 @@
+## v4.0.0
+### Features
+* Deduplicate generated shaders if two materials create the exact same optimized shader.
+  * Also stopped baking `_TexelSize` into the shader to allow materials that only differ by textures to share the same optimized shader.
+
+### Changes
+* Minimum required VRChat Avatar SDK version is now 3.9.0
+* Minimum supported Unity version is now 2022.3
+* The `d4rkAvatarOptimizer` component can now be put anywhere in the avatar hierarchy instead of only on the root.
+
+### Bug Fixes
+* The component now gets properly shown as `d4rk Avatar Optimizer` in the inspector instead of `D 4rk Avatar Optimizer`. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/pull/166)
+
+## v3.12.5
+### Bug Fixes
+* Fix inline replacement of constant property values not preserving their declared variable type. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/165)
+
+## v3.12.4
+### Bug Fixes
+* Strip material swap bindings that point to slots that don't exist on the renderer.
+  * Merging meshes could result in those slots now existing and getting overwritten by the material swap animation.
+* Fix incompatibility with ndmf for detecting unused physbones.
+
+## v3.12.3
+### Changes
+* Add ignore warning 3554 to generated shaders (The attribute is unknown or invalid for the specified statement).
+  * These were caused by `[branch]` attributes on if statements that get constant folded.
+
+### Bug Fixes
+* Fix errors in constant folding if value is an exact integer.
+
+## v3.12.2
+### Bug Fixes
+* Fix shader error when a material has an apostrophe (`'`) in its name.
+* Fix optimizer stripping shadow variants from materials with render queue 2500.
+* Fix meshes with negative scale getting merged with meshes with positive scale.
+  * This caused the shader property `SV_IsFrontFace` to get flipped for parts of the merged mesh.
+
+## v3.12.1
+### Bug Fixes
+* Add support for `[DoNotLock]` tag in shaders to prevent them from being inline replaced as constants.
+  * This fixes shader pink with the newest poi shader versions.
+
 ## v3.12.0
 ### Features
 * Several upgrades to the shader optimizer:
