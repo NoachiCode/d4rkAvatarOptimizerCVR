@@ -691,8 +691,8 @@ public class d4rkAvatarOptimizer : MonoBehaviour, ICCKEditorOnly
         Profiler.EndSection();
     }
 
-    private VRCAvatarDescriptor cache_avatarDescriptor = null;
-    public VRCAvatarDescriptor GetAvatarDescriptor()
+    private CVRAvatar cache_avatarDescriptor = null;
+    public CVRAvatar GetAvatarDescriptor()
     {
         if (cache_avatarDescriptor != null)
             return cache_avatarDescriptor;
@@ -700,7 +700,7 @@ public class d4rkAvatarOptimizer : MonoBehaviour, ICCKEditorOnly
         var current = transform;
         while (current != null)
         {
-            if (current.TryGetComponent<VRCAvatarDescriptor>(out var descriptor))
+            if (current.TryGetComponent<CVRAvatar>(out var descriptor))
             {
                 cache_avatarDescriptor = descriptor;
                 break;
@@ -1344,7 +1344,6 @@ public class d4rkAvatarOptimizer : MonoBehaviour, ICCKEditorOnly
 
     public bool UsesAnyLayerMasks()
     {
-        var avDescriptor = GetComponent<CVRAvatar>();
         var avDescriptor = GetAvatarDescriptor();
         if (avDescriptor == null)
             return false;
@@ -1938,21 +1937,6 @@ public class d4rkAvatarOptimizer : MonoBehaviour, ICCKEditorOnly
             if (syncedLayerIndices.Length > 0)
             {
                 newController.layers = layers;
-            }
-
-            if (DeleteUnusedGameObjects)
-            {
-                foreach (var behavior in newController.layers.SelectMany(layer => layer.stateMachine.EnumerateAllBehaviours()))
-                {
-                    if (behavior is VRC.SDKBase.VRC_AnimatorPlayAudio playAudio)
-                    {
-                        var path = playAudio.SourcePath ?? "";
-                        if (transformFromOldPath.TryGetValue(path, out var transform) && transform != null)
-                        {
-                            playAudio.SourcePath = GetPathToRoot(transform);
-                        }
-                    }
-                }
             }
         }
 
@@ -4407,9 +4391,6 @@ char[] invalidChars = Path.GetInvalidFileNameChars()
         if (firstMat.renderQueue != candidateMat.renderQueue)
             return false;
         if (firstMat.enableInstancing != candidateMat.enableInstancing)
-            return false;
-        bool hasAnyMaterialVariant = listMaterials.Any(m => m.isVariant) || candidateMat.isVariant;
-        if (!hasAnyMaterialVariant && firstMat.GetTag("VRCFallback", false, "None") != candidateMat.GetTag("VRCFallback", false, "None"))
             return false;
         foreach (var pass in parsedShader.passes)
         {

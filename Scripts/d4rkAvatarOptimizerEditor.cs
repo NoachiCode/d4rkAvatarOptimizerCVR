@@ -151,7 +151,7 @@ public class d4rkAvatarOptimizerEditor : Editor
             Profiler.Reset();
             var avDescriptor = optimizer.GetAvatarDescriptor();
             Profiler.StartSection("Instantiate(avDescriptor.gameObject)");
-            var copy = Instantiate(avDescriptor.gameObject);
+            GameObject copy = (GameObject)Instantiate(avDescriptor.gameObject);
             Profiler.StartNextSection("Move Copy to Scene");
             SceneManager.MoveGameObjectToScene(copy, avDescriptor.gameObject.scene);
             Profiler.StartNextSection("Optimize Copy");
@@ -586,9 +586,12 @@ public class d4rkAvatarOptimizerEditor : Editor
         var allOptimizerComponents = avDescriptor.GetComponentsInChildren<d4rkAvatarOptimizer>(true);
         if (allOptimizerComponents.Length > 1)
         {
+            IEnumerable<string> values =
+                allOptimizerComponents.Select(c =>
+                    avDescriptor.name + (c.transform == avDescriptor.transform ? "" : "/" + c.GetPathToRoot(c)));
             EditorGUILayout.HelpBox("Multiple d4rkAvatarOptimizer components found on the avatar.\n" +
-                "Remove the duplicates. Components are at paths:\n - " +
-                string.Join("\n - ", allOptimizerComponents.Select(c => avDescriptor.name + (c.transform == avDescriptor.transform ? "" : "/" + c.GetPathToRoot(c)))),
+                                    "Remove the duplicates. Components are at paths:\n - " +
+                                    string.Join("\n - ", values),
                 MessageType.Error);
             return false;
         }
@@ -600,8 +603,8 @@ public class d4rkAvatarOptimizerEditor : Editor
             return false;
         }
         
+        if (avDescriptor.visemeMode == ABI.CCK.Components.CVRAvatar.CVRAvatarVisemeMode.Visemes
             && avDescriptor.bodyMesh != null)
-        {
         {
             var meshRenderer = avDescriptor.bodyMesh;
             if (avDescriptor.GetComponentsInChildren<SkinnedMeshRenderer>(true).All(r => r != meshRenderer))
