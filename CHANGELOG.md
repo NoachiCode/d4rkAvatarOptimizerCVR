@@ -1,15 +1,118 @@
-## v4.0.0
+## v4.2.0
 ### Features
-* Deduplicate generated shaders if two materials create the exact same optimized shader.
-  * Also stopped baking `_TexelSize` into the shader to allow materials that only differ by textures to share the same optimized shader.
+* Add support for `VRCRaycast` components.
 
 ### Changes
-* Minimum required VRChat Avatar SDK version is now 3.9.0
+* Right click on a foldout in the optimizer UI now forces a cache refresh for the previews.
+
+### Bug Fixes
+* Fix error spam when adding the optimizer to a non avatar related game object.
+* Fix numbers in performance rank change preview getting cut off when they have more than 3 digits.
+* Fix some parts of the optimizer only checking for animations in the fxlayer and not the others.
+
+## v4.1.3
+### Changes
+* Add special handling for `.orlshader` files to make them support texture array merging.
+
+## v4.1.2
+### Changes
+* ShaderParser no longer spams warnings for missing include files in the console.
+* Custom texture declaration macro detection now ignores unity macros like `UNITY_DECLARE_TEX2D`.
+  * Shaders wanting to support both BiRP and URP might redeclare them and we can be confident that they will only declare a tex2d like in BiRP.
+
+### Bug Fixes
+* Fix `#pragma` getting pulled out of `#if` structures.
+  * This caused Poi 10.x shaders to compile way too many variants.
+
+## v4.1.1
+### Bug Fixes
+* Fix crash when non fx layers where not sub assets of some other asset. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/180)
+
+## v4.1.0
+### Changes
+* Remove `Profile Time Used` from the optimizer settings as the log file now always contains the profiling time.
+* Add global setting `Profile Time Used in UI` to show the profiling time for the editor UI at the bottom of the inspector. 
+* Add more granular logging of performance of different parts of the optimizer to the log file.
+* Rename `Material Merge Analyzer` button to `Open Material Merge Analyzer`.
+* Package json now correctly has the author field filled out as "d4rkpl4y3r".
+* Add vrc sdk version to the log file.
+* Add 4 buttons to settings panel:
+  * Reset global settings to default values.
+  * Open the log file of the last optimization.
+  * Open the Trash Bin folder where the generated assets are stored.
+  * Open GitHub Repository.
+
+## v4.0.5
+### Changes
+* Generated shader code is now indented with 4 spaces per `{` and `}`.
+
+### Bug Fixes
+* Remove `UNITY_BRANCH` from if statements that have all their variables replaced by constants. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/178)
+
+## v4.0.4
+### Changes
+* Show a validation warning when unlocked materials with rename animated properties are detected and `Write Properties as Static Values` is enabled.
+
+### Bug Fixes
+* Fix issue when merging meshes with different uv sets.
+
+## v4.0.3
+### Changes
+* Why No Material Merge window got some minor changes:
+  * The avatar auto selection toggle is now a toggle button and the object fields for the avatar descriptor and the optimizer are now inline.
+  * Increased the font size of the help boxes slightly to make them more readable.
+* Log file changes:
+  * File renamed from `_log.txt` to `_d4rkAvatarOptimizer.log`
+  * Log all paths where a component == null
+  * Log all paths where a game object has a slash in its name
+  * Log all ambiguous paths where multiple game objects have the same path in the hierarchy
+* Simplified state machine behavior cloning to rely on `EditorUtility.CopySerialized` to work with newer versions of the vrc sdk where new properties got added.
+
+### Bug Fixes
+* Fix optimizer not working correctly when game objects have slashes in their names.
+
+## v4.0.2
+### Bug Fixes
+* Fix crash when the avatar has a missing script on it.
+
+## v4.0.1
+### Changes
+* Preset buttons and slot selection buttons in `Why No Material Merge` window are now toggle buttons to better highlight the current selection.
+* Optimizer build hook now logs information about skipping or running optimization on avatars.
+
+### Bug Fixes
+* Fix `Use Shader Toggles` not working properly in editor when using glcore graphics API. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/174)
+* Perf rank change preview didn't count ParticleSystemRenderer as two material slots when they have trails enabled.
+
+## v4.0.0
+### Features
+* Reduce draw calls when using shader or NaNimation toggles and merging skinned meshes:
+  * For each resulting material slot if it has only one source mesh, it will now add a material swap animation to the animations that disables / enables that source mesh.
+  * This will skip the draw call entirely instead of having to discard the vertices in the shader.
+  * It also has the `"IgnoreProjector"="True"` tag to prevent projector components from trying to render the disabled parts.
+* Deduplicate generated shaders if two materials create the exact same optimized shader.
+  * Also stopped baking `_TexelSize` into the shader to allow materials that only differ by textures to share the same optimized shader.
+* Optimizer writes a log file `TrashBin/_log.txt` with information about what it did.
+* New debug tool `Why No Material Merge` that shows why selected material slots can't be merged together. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues/164)
+  * You can open it under `Tools/d4rkpl4y3r/Why No Material Merge`.
+
+### Changes
+* Minimum supported VRChat Avatar SDK version is now 3.9.0
 * Minimum supported Unity version is now 2022.3
+* Minimum supported ORLShader Generator version is now 7.1.0
+  * This allows the use of `Merge Same Dimension Textures` with `.orlshader` files.
 * The `d4rkAvatarOptimizer` component can now be put anywhere in the avatar hierarchy instead of only on the root.
+* The different preview foldouts now show a warning icon with tooltip if any non destructive tooling is detected on the avatar.
+* Added Ko-fi button to the optimizer window next to the settings button.
 
 ### Bug Fixes
 * The component now gets properly shown as `d4rk Avatar Optimizer` in the inspector instead of `D 4rk Avatar Optimizer`. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/pull/166)
+* Fix tooltips on foldouts not showing up when hovering over the tooltip icon specifically.
+* Fix `Delete Unused Components` trying to delete rigidbody components before joint components that depend on them.
+* Mark all transforms with a `Rigidbody` component as moving transforms.
+* Fix optimizer overwriting existing data in uv0.zw. [(more)](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/pull/173)
+* Fix optimizer deleting FinalIK components that are always disabled.
+  * FinalIK still work even when the component is disabled? so we keep them. Fixes issues with the GrabFullBody gimmick.
 
 ## v3.12.5
 ### Bug Fixes

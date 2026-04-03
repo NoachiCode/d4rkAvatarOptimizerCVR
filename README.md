@@ -5,7 +5,7 @@ d4rkpl4y3r's VRChat avatar 3.0 optimizer that aims to reduce skinned mesh & mate
 
 ## How to Use
 1. Add the d4rkAvatarOptimizer component to your avatar.
-2. Upload the avatar to vrc. The optimizations will be applied before upload automatically with the default settings.
+2. Upload the avatar to VRChat. The optimizations will be applied before upload automatically with the default settings.
 
 Alternatively you can click the "Create Optimized Copy" button to create a new avatar with optimized materials and meshes. That way you can test the optimized version in editor to validate it works properly before uploading it. If everything works correctly you can then upload that optimized copy.
 
@@ -28,18 +28,18 @@ After that you can add and update the optimizer like any other packages in your 
   * If your shaders are supported shaders like Poiyomi
     * Disable NaNimation toggles
     * Check if your avatar doesn't show anything unwanted with shaders blocked  
-In game open the action menu (the round one) -> Options -> Avatar -> Fallback Shaders
-  * If anything in game looks off, fall back to the "Basic" preset
-
+In-game, open the action menu (the round one) -> Options -> Avatar -> Fallback Shaders
+  * If anything in-game looks off, fall back to the "Basic" preset
 
 ## Presets
 ### Basic
 This preset only uses optimizations that don't affect the behavior of the avatar.
-* Removes unused components and blendshapes & bones from skinned meshes
+* Removes unused components, blend shapes & bones from skinned meshes
 * Bakes non animated blend shapes into the mesh
 * Merges all skinned meshes that are always animated in the same way
 * Merges material slots that use the same material
-* Merges toggles in the FXLayer into a direct blend tree
+  * Slots affected by material swap animations are not merged
+* Merges toggles in the FX Layer into a direct blend tree
 * Merges blend shapes that are always animated in the same ratio to each other
 ### Shader Toggles
 This preset uses all the above & some new optimizations.  
@@ -69,9 +69,10 @@ Shaders can do a lot of *weird* things, therefore the optimizer is bound to fail
 
 If you are a shader author you can read the [Guidelines for Shader Authors](./Documentation~/ForShaderAuthors.md) document to make your shaders compatible with the optimizer.
 
-It is also nice to make a bug report with the broken shaders so I can fix it for the future.  
-To do that you need to bundle up the optimized `.mat`, `.shader` & `.cginc` files. You can do that by right clicking on `d4rkAvatarOptimizer/TrashBin` in the project view under `Packages` and selecting `Show in Explorer`. A window with the folder selected should open. Go inside the folder and put the files into a `.zip` file. You don't need to include the `.asset` files as they can be very large and don't help when debugging the shaders.  
-Once you have done that make a bug report on the [issue tracker](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues) where you can attach the `.zip` file.
+### Make a Bug Report 
+To make a bug report you need to find the generated assets in the trash bin folder. You can get them by clicking the settings button on the optimizer component and then clicking the button with the open folder icon.  
+Now your explorer should open with the trash bin folder open and a `_TrashBin.zip` file selected. This file contains the generated animation controllers, materials, shaders and the log file of the optimization.  
+Now you can make a bug report on the [issue tracker](https://github.com/d4rkc0d3r/d4rkAvatarOptimizer/issues) by describing your issue and attaching the `_TrashBin.zip` file.
 
 ![Show TrashBin in Explorer](./Documentation~/img/openTrashBinInExplorer.png)
 
@@ -80,9 +81,10 @@ There are also some settings to tweak the optimization. You can read about their
 
 ![Example Screenshot](./Documentation~/img/example0.png)
 ## Apply on Upload
-Automatically applies the optimizer to the avatar before uploading it to vrc. This is non destructive, the avatar in your scene will stay as it is.
+Automatically applies the optimizer to the avatar before uploading it to VRChat. This is non destructive, the avatar in your scene will stay as it is.
 ## Write Properties as Static Values
-This is very similar to what some shaders call locking in or baking. If you use this option you should disable the locking in or baking feature of your shader.
+This is very similar to what some shaders call locking in or baking. If you use this option you should disable the locking in or baking feature of your shader.  
+One exception to this is for materials that use the "Rename Animated" feature. These materials should stay locked in.
 
 When enabled the optimizer will replace the uniform parameter definitions with a static value on all materials.  
 For example `uniform float4 _Color;` will get changed to `static float4 _Color = float4(1, 0, 1, 1);`  
@@ -124,7 +126,7 @@ This is useful to not look weird with blocked animations in case of NaNimation t
 Automatically converts static meshes to skinned meshes so that they can be merged with other meshes and have their materials merged as well. This only happens if the static mesh has materials that can be merged with materials from the skinned mesh it tries to get merged into.  
 Does not convert meshes on the UIMenu layer since they are mostly used for computation.
 ## Merge Different Property Materials
-Merges materials with the same shader where properties can have different values. If they do have different values the values will get written to a constant buffer. Material IDs get written to uv.w and used to access the correct value from that cbuffer.
+Merges materials with the same shader where properties can have different values. If they do have different values the values will get written to a constant buffer. Material IDs get written to uv.z and used to access the correct value from that cbuffer.
 
 If your shader has a "lock in" or "bake" feature, make sure to not use it with this optimizer if you have "Write Properties as Static Values" enabled. Locked in shaders will have different actual shaders for each material, so they can't be combined. "Write Properties as Static Values" will take over the job of locking in the shaders.
 
@@ -150,7 +152,7 @@ If you care about your avatar looking ok with disabled shaders you should disabl
 This option tries to merge blend shapes that always get animated in the same ratio.  
 For example you have two animations. The first animates `A` to 100, `B` to 50 and `C` to 100. The second animates `A` to 50, `B` to 25 and `D` to 100. In this case the optimizer would merge `A` and `B` in a 2:1 ratio as they are always animated in that ratio.
 ## Optimize FX Layer
-Deletes all layers in the FXLayer that are considered useless:
+Deletes all layers in the FX Layer that are considered useless:
   * Has no states or sub state machines.
   * Has 0 weight and is not affected by any layer weight control and has no state behaviours.
   * Has no state behaviours and only animates bindings that don't exist.
@@ -172,7 +174,7 @@ Multi toggles are layers that:
   * No state has transitions.
   * For each \[0, n\) there is one any state transition that points to one unique state.
   * All any state transitions have only one int equals condition with the value of the state index. They all have to use the same int parameter.
-  * The int parameter can't be used with a not equals condition in any transition condition anywhere in the fxlayer.
+  * The int parameter can't be used with a not equals condition in any transition condition anywhere in the FX Layer.
 ## Combine Motion Time Approximation
 This tries to combine layers that have a single motion time state into the direct blend tree.  
 By default it samples the original motion time at the snapping points of a radial puppet (0, 25, 50, 75, 100) and then uses those samples to approximate the motion time with a 1D blend tree.  
@@ -187,11 +189,9 @@ It also prevents `Optimize FX Layer` from deleting or merging layers 0, 1 & 2 as
 * Deletes all phys bones whose dependencies got deleted in the previous step.
 * Deletes phys bone colliders that are not referenced by any used phys bone components.
 ## Delete Unused GameObjects
-Deletes all game objects that have no used components and are not referenced in any other used components. This also applies to bones referenced in skinned meshes as long as the bones aren't moved by animations, eye look settings or phys bone components. It re parents the children of the deleted game objects to their respective parents as well as transfers its weight to the parent.
+Deletes all game objects that have no used components and are not referenced in any other used components. This also applies to bones referenced in skinned meshes as long as the bones aren't moved by animations, eye look settings or phys bone components. It re-parents the children of the deleted game objects to their respective parents as well as transfers its weight to the parent.
 ## Use Ring Finger as Foot Collider
 Moves the ring finger collider to match the foot contact. This enables you to touch other players phys bones with your feet.
-## Profile Time Used
-Outputs how much time the different sections in the code took to execute.
 ## Exclusions
 You can exclude certain parts of the model from all optimizations. Any Transform in this list will stop the optimizer from touching anything on that object or anything below it. The number in the parenthesis indicates how many transforms are excluded even if the foldout is closed.
 ## Create Optimized Copy
@@ -205,6 +205,7 @@ In addition to the selected optimizations there are some optimizations that are 
 * Bake unused shape keys with non-zero weight into the mesh data. (only if the blend shape has a single frame)
 * Remove animation curves which reference a binding that doesn't exist on the avatar.
 * Merge identical material slots on skinned meshes.
+  * Slots affected by material swap animations are not merged.
 * Only reference bones if they have a non-zero weight on any vertex.
 * Remove everything with the EditorOnly tag.
 ## Show Mesh & Material Merge Preview
@@ -214,16 +215,22 @@ Here you can see an example of this which will be referenced in this section:
 ![Mesh & Material Merge Preview](Documentation~/img/exampleMeshMaterialMergePreview.png)
 
 In this detailed view the resulting meshes are separated by spaces. Materials that get merged together are indented. The button with the name "S" next to each group will select all the materials in that group. In the example you can see 3 resulting meshes. You can also see that `Body/FaceSkin` and `Body/Eyes` get merged into one material while `Body/FaceAlpha` is still its own material.
+
+This info can be wrong when using nondestructive tooling such as VRCFury or ModularAvatar as they will change the avatar at built time which the optimizer can't see before it happens.
 ## Show FX Layer Merge Result
-In this section you can see which layers in the FXLayer could get merged or deleted. The VRChat performance rank icon is used to indicate if a layer could be optimized:
+In this section you can see which layers in the FX Layer could get merged or deleted. The VRChat performance rank icon is used to indicate if a layer could be optimized:
   * Excellent - Layer is useless and can be deleted.
   * Good - Layer is a simple toggle and can be merged into a direct blend tree.
   * Medium - Layer is a motion time state and can be approximated with a 1D blend tree.
   * Very Poor - Layer can't be optimized.
 
 The option Show Detailed Errors will show you the reasons why the optimizer rejected a layer from being optimized.
+
+This info can be wrong when using nondestructive tooling such as VRCFury or ModularAvatar as they will change the avatar at built time which the optimizer can't see before it happens.
 ## Debug Info
 Shows debug information about how the optimizer is understanding the avatar.
+
+This info can be wrong when using nondestructive tooling such as VRCFury or ModularAvatar as they will change the avatar at built time which the optimizer can't see before it happens.
 ### Unparsable Materials
 Shows all materials that can't be parsed by the optimizer.  
 These materials stop the meshes they are in from getting merged with other meshes. It also disables the `Write Properties as Static Values` from getting applied to them.
@@ -241,8 +248,12 @@ Shows all textures that are used as normal maps but don't use the BC5 compressio
 Shows all meshes that can't be merged with NaNimation toggles because they are missing either the on or off animation in a layer.  
 This usually happens when using a WD ON workflow. In that case switching to a WD OFF workflow is recommended as it allows for more optimizations.
 ### Locked in Materials
-Shows all materials that have a "lock in" or "bake" feature enabled which the optimizer detected. If you want to merge these materials you need to disable the "lock in" or "bake" feature.  
+Shows all materials that have a "lock in" or "bake" feature enabled which the optimizer detected. Materials which have a property marked as "Rename Animated" will not show up in this list as they should stay locked in to work correctly.
+
+If you want to merge these materials you need to disable the "lock in" or "bake" feature.  
 The optimizer might not detect all forms of "lock in" or "bake" so you might need to check some materials manually.
+### Unlocked Materials with Rename Animated
+Shows all materials that have a "lock in" or "bake" feature disabled which the optimizer detected and also have at least one property marked as "Rename Animated". The optimizer doesn't support rename animated as a feature so make sure to lock in these materials or animations relying on rename animated properties won't work.
 ### Unlocked Materials
 Shows all materials that have a "lock in" or "bake" feature disabled which the optimizer detected.  
 With the `Write Properties as Static Values` option disabled you need to make sure to lock in or bake your materials in this list before optimization.

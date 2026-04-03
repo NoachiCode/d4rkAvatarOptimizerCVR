@@ -7,13 +7,11 @@ using UnityEngine.SceneManagement;
 using UnityEditor;
 using d4rkpl4y3r.AvatarOptimizer;
 using d4rkpl4y3r.AvatarOptimizer.Util;
-using d4rkpl4y3r.AvatarOptimizer.Extensions;
+using d4rkpl4y3r.d4rkavataroptimizer;
 using Type = System.Type;
 using MaterialSlot = d4rkAvatarOptimizer.MaterialSlot;
 
-// This comment is needed so that I am not blinded by the Christmas tree of warnings in Rider
-// ReSharper disable All
-// Rider disable all inspections
+using Settings = d4rkAvatarOptimizer.Settings;
 
 [CustomEditor(typeof(d4rkAvatarOptimizer))]
 public class d4rkAvatarOptimizerEditor : Editor
@@ -48,19 +46,36 @@ public class d4rkAvatarOptimizerEditor : Editor
 
         using (new EditorGUI.IndentLevelScope())
         {
-            EditorGUILayout.LabelField($"<size=20>d4rk{(currentViewWidth > 350 ? "pl4y3r's" : "")} Avatar Optimizer</size>", new GUIStyle(EditorStyles.label) { richText = true, alignment = TextAnchor.LowerCenter });
-            settingsRect = GUILayoutUtility.GetLastRect();
-            EditorGUILayout.LabelField($"v.4.0.0-CVR", EditorStyles.centeredGreyMiniLabel);
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                settingsRect = GUILayoutUtility.GetRect(32, 1, GUILayout.ExpandWidth(false));
+                EditorGUILayout.LabelField(
+                    $"<size=20>d4rk{(currentViewWidth > 370 ? "pl4y3r's" : "")} Avatar Optimizer</size>",
+                    new GUIStyle(EditorStyles.label) { richText = true, alignment = TextAnchor.LowerCenter });
+            }
+            EditorGUILayout.LabelField($"v.4.2.0-CVR", EditorStyles.centeredGreyMiniLabel);
         }
 
         settingsRect.width = 24;
         settingsRect.height = 24;
-        bool pressedSettingsButton = GUI.Button(settingsRect, new GUIContent("", "Settings"));
-        GUI.DrawTexture(settingsRect, EditorGUIUtility.IconContent("Settings@2x").image);
-        if (pressedSettingsButton)
+        if (GUI.Button(settingsRect, new GUIContent("", "Global settings and defaults for new optimizer components can be changed here.")))
         {
             EditorWindow.GetWindow(typeof(AvatarOptimizerSettings));
         }
+        GUI.DrawTexture(settingsRect, EditorGUIUtility.IconContent("Settings@2x").image);
+
+        var koFiRect = settingsRect;
+        koFiRect.x += settingsRect.width + 2;
+        if (GUI.Button(koFiRect, new GUIContent("", "Support me on Ko-fi!")))
+        {
+            Application.OpenURL("https://ko-fi.com/d4rkpl4y3r");
+        }
+        const float pad = 2;
+        koFiRect.x += pad;
+        koFiRect.y += pad;
+        koFiRect.width -= pad * 2;
+        koFiRect.height -= pad * 2;
+        GUI.DrawTexture(koFiRect, KoFiIcon);
 
         if (Application.isPlaying)
         {
@@ -76,14 +91,14 @@ public class d4rkAvatarOptimizerEditor : Editor
                 EditorGUILayout.LabelField(GetLabelWithTooltip("Presets"), EditorStyles.boldLabel, GUILayout.Width(50));
                 foreach (var preset in presets)
                 {
-                    GUI.enabled = !optimizer.IsPresetActive(preset);
-                    if (GUILayout.Button(GetLabelWithTooltip(preset)))
+                    using var cc = new EditorGUI.ChangeCheckScope();
+                    bool clicked = GUILayout.Toggle(optimizer.IsPresetActive(preset), GetLabelWithTooltip(preset), GUI.skin.button);
+                    if (cc.changed && clicked)
                     {
                         optimizer.SetPreset(preset);
                         ClearUICaches();
                         EditorUtility.SetDirty(optimizer);
                     }
-                    GUI.enabled = true;
                 }
             }
         }
@@ -138,7 +153,7 @@ public class d4rkAvatarOptimizerEditor : Editor
             }
         }
 
-        Profiler.enabled = optimizer.ProfileTimeUsed;
+        Profiler.enabled = AvatarOptimizerSettings.ProfileTimeUsedInUI;
         Profiler.Reset();
 
         Profiler.StartSection("Validate");
@@ -147,29 +162,29 @@ public class d4rkAvatarOptimizerEditor : Editor
 
         if (GUILayout.Button("<size=18>Create Optimized Copy</size>", new GUIStyle(GUI.skin.button) { richText = true }))
         {
-            Profiler.enabled = optimizer.ProfileTimeUsed;
+            Profiler.enabled = AvatarOptimizerSettings.ProfileTimeUsedInUI;
             Profiler.Reset();
             var avDescriptor = optimizer.GetAvatarDescriptor();
             Profiler.StartSection("Instantiate(avDescriptor.gameObject)");
             GameObject copy = (GameObject)Instantiate(avDescriptor.gameObject);
             Profiler.StartNextSection("Move Copy to Scene");
             SceneManager.MoveGameObjectToScene(copy, avDescriptor.gameObject.scene);
-            Profiler.StartNextSection("Optimize Copy");
             copy.name = avDescriptor.gameObject.name + "(BrokenCopy)";
             copy.GetComponent<d4rkAvatarOptimizer>().Optimize();
             copy.name = avDescriptor.gameObject.name + "(OptimizedCopy)";
-            Profiler.StartNextSection("Select Copy");
             copy.SetActive(true);
             avDescriptor.gameObject.SetActive(false);
             Selection.objects = new Object[] { copy };
-            Profiler.EndSection();
-            Profiler.PrintTimeUsed();
             Profiler.Reset();
             return;
         }
 
-        EditorGUILayout.Separator();
         GUI.enabled = true;
+        if (optimizer.GetAvatarDescriptor() == null)
+        {
+            return;
+        }
+        EditorGUILayout.Separator();
 
         if (longestTimeUsed > AvatarOptimizerSettings.AutoRefreshPreviewTimeout)
         {
@@ -183,12 +198,13 @@ public class d4rkAvatarOptimizerEditor : Editor
         }
 
         Profiler.StartSection("Show Perf Rank Change");
-        var exclusions = optimizer.GetAllExcludedTransforms();
-        var particleSystemCount = optimizer.GetNonEditorOnlyComponentsInChildren<ParticleSystem>().Count;
-        var trailRendererCount = optimizer.GetNonEditorOnlyComponentsInChildren<TrailRenderer>().Count;
-        var skinnedMeshes = optimizer.GetNonEditorOnlyComponentsInChildren<SkinnedMeshRenderer>();
-        int meshCount = optimizer.GetNonEditorOnlyComponentsInChildren<MeshRenderer>().Count;
-        int totalMaterialCount = optimizer.GetNonEditorOnlyComponentsInChildren<Renderer>()
+        static int ParticleSystemMaterialCount(ParticleSystemRenderer psr) => psr.trailMaterial != null ? 2 : 1;
+        var allRenderers = optimizer.GetNonEditorOnlyComponentsInChildren<Renderer>();
+        var particleSystemCount = allRenderers.OfType<ParticleSystemRenderer>().Sum(ParticleSystemMaterialCount);
+        var trailRendererCount = allRenderers.OfType<TrailRenderer>().Count();
+        var skinnedMeshes = allRenderers.OfType<SkinnedMeshRenderer>().ToList();
+        var meshRenderers = allRenderers.OfType<MeshRenderer>().ToList();
+        int totalMaterialCount = skinnedMeshes.Cast<Renderer>().Concat(meshRenderers)
             .Sum(r => r.GetSharedMesh() == null ? 0 : r.GetSharedMesh().subMeshCount) + particleSystemCount + trailRendererCount;
         var totalBlendShapePaths = new HashSet<string>(skinnedMeshes.SelectMany(r => {
             if (r.sharedMesh == null)
@@ -199,6 +215,7 @@ public class d4rkAvatarOptimizerEditor : Editor
         int optimizedSkinnedMeshCount = 0;
         int optimizedMeshCount = 0;
         int optimizedTotalMaterialCount = 0;
+        var exclusions = optimizer.GetAllExcludedTransforms();
         foreach (var matched in MergedMaterialPreview)
         {
             var renderers = matched.SelectMany(m => m).Select(slot => slot.renderer).Distinct().ToArray();
@@ -216,14 +233,20 @@ public class d4rkAvatarOptimizerEditor : Editor
                 var mesh = renderers[0].GetSharedMesh();
                 optimizedTotalMaterialCount += mesh == null ? 0 : mesh.subMeshCount;
             }
-            else // ParticleSystemRenderer & TrailRenderer
+            else if (renderers[0] is ParticleSystemRenderer psr)
+            {
+                optimizedTotalMaterialCount += ParticleSystemMaterialCount(psr);
+            }
+            else // TrailRenderer
             {
                 optimizedTotalMaterialCount += 1;
             }
         }
-        PerfRankChangeLabel("Skinned Mesh Renderers", skinnedMeshes.Count, optimizedSkinnedMeshCount, PerformanceCategory.SkinnedMeshCount);
-        PerfRankChangeLabel("Mesh Renderers", meshCount, optimizedMeshCount, PerformanceCategory.MeshCount);
-        PerfRankChangeLabel("Material Slots", totalMaterialCount, optimizedTotalMaterialCount, PerformanceCategory.MaterialCount);
+        var perfRankChanges = new List<(string label, int oldValue, int newValue, PerformanceCategory category)> {
+            ("Skinned Mesh Renderers", skinnedMeshes.Count, optimizedSkinnedMeshCount, PerformanceCategory.SkinnedMeshCount),
+            ("Mesh Renderers", meshRenderers.Count, optimizedMeshCount, PerformanceCategory.MeshCount),
+            ("Material Slots", totalMaterialCount, optimizedTotalMaterialCount, PerformanceCategory.MaterialCount),
+        };
         if (optimizer.GetFXLayer() != null)
         {
             var nonErrors = new HashSet<string>() {"toggle", "motion time", "blend tree", "multi toggle"};
@@ -232,14 +255,19 @@ public class d4rkAvatarOptimizerEditor : Editor
             var optimizedLayerCount = mergedLayerCount > 1 ? layerCount - mergedLayerCount + 1 : layerCount;
             if (optimizer.OptimizeFXLayer)
                 optimizedLayerCount -= optimizer.FindUselessFXLayers().Count;
-            PerfRankChangeLabel("FX Layers", layerCount, optimizedLayerCount, PerformanceCategory.FXLayerCount);
+            perfRankChanges.Add(("FX Layers", layerCount, optimizedLayerCount, PerformanceCategory.FXLayerCount));
         }
-        PerfRankChangeLabel("Blend Shapes", totalBlendShapePaths.Count, KeptBlendShapePaths.Count, PerformanceCategory.BlendShapeCount);
+        perfRankChanges.Add(("Blend Shapes", totalBlendShapePaths.Count, KeptBlendShapePaths.Count, PerformanceCategory.BlendShapeCount));
+        PerfRankChangeLabel(perfRankChanges);
         Profiler.EndSection();
 
         EditorGUILayout.Separator();
+        
+        DrawWhyNoMaterialMergeButton();
 
-        if (Foldout("Show Mesh & Material Merge Preview", ref optimizer.ShowMeshAndMaterialMergePreview))
+        EditorGUILayout.Separator();
+
+        if (Foldout("Show Mesh & Material Merge Preview", ref optimizer.ShowMeshAndMaterialMergePreview, showNonDestructiveToolingWarning: true))
         {
             Profiler.StartSection("Show Merge Preview");
             foreach (var matched in MergedMaterialPreview)
@@ -274,7 +302,7 @@ public class d4rkAvatarOptimizerEditor : Editor
             var infoicon = EditorGUIUtility.IconContent("console.infoicon").image as Texture2D;
             var erroricon = EditorGUIUtility.IconContent("console.erroricon").image as Texture2D;
             
-            if (Foldout("Show FX Layer Merge Result", ref optimizer.ShowFXLayerMergeResults))
+            if (Foldout("Show FX Layer Merge Result", ref optimizer.ShowFXLayerMergeResults, showNonDestructiveToolingWarning: true))
             {
                 Profiler.StartSection("Show FX Layer Merge Errors");
                 ToggleOptimizerProperty(nameof(optimizer.ShowFXLayerMergeErrors));
@@ -311,14 +339,12 @@ public class d4rkAvatarOptimizerEditor : Editor
                 }
                 Profiler.EndSection();
             }
+            EditorGUILayout.Separator();
         }
 
-        EditorGUILayout.Separator();
-
-        if (Foldout("Debug Info", ref optimizer.ShowDebugInfo))
+        if (Foldout("Debug Info", ref optimizer.ShowDebugInfo, showNonDestructiveToolingWarning: true))
         {
-            ToggleOptimizerProperty(nameof(optimizer.ProfileTimeUsed));
-            EditorGUI.indentLevel++;
+            using var indent = new EditorGUI.IndentLevelScope();
             if (Foldout("Unparsable Materials", ref optimizer.DebugShowUnparsableMaterials))
             {
                 Profiler.StartSection("Unparsable Materials");
@@ -389,16 +415,28 @@ public class d4rkAvatarOptimizerEditor : Editor
                 DrawDebugList(CantMergeNaNimationBecauseOfWDONAnimations);
                 Profiler.EndSection();
             }
-            if (optimizer.WritePropertiesAsStaticValues && Foldout("Locked in Materials", ref optimizer.DebugShowLockedInMaterials))
+            if (optimizer.WritePropertiesAsStaticValues)
             {
-                Profiler.StartSection("Locked in Materials");
-                var list = optimizer.GetUsedComponentsInChildren<Renderer>()
-                    .SelectMany(r => r.sharedMaterials).Distinct()
-                    .Where(mat => IsLockedIn(mat)).ToArray();
-                DrawDebugList(list);
-                Profiler.EndSection();
+                if (Foldout("Locked in Materials", ref optimizer.DebugShowLockedInMaterials))
+                {
+                    Profiler.StartSection("Locked in Materials");
+                    var list = optimizer.GetUsedComponentsInChildren<Renderer>()
+                        .SelectMany(r => r.sharedMaterials).Distinct()
+                        .Where(mat => IsLockedIn(mat) && !HasPropertyMarkedAsRenameAnimated(mat)).ToArray();
+                    DrawDebugList(list);
+                    Profiler.EndSection();
+                }
+                if (Foldout("Unlocked Materials with Rename Animated", ref optimizer.DebugShowUnlockedMaterialsWithRenameAnimated))
+                {
+                    Profiler.StartSection("Unlocked Materials with Rename Animated");
+                    var list = optimizer.GetUsedComponentsInChildren<Renderer>()
+                        .SelectMany(r => r.sharedMaterials).Distinct()
+                        .Where(mat => CanLockIn(mat) && !IsLockedIn(mat) && HasPropertyMarkedAsRenameAnimated(mat)).ToArray();
+                    DrawDebugList(list);
+                    Profiler.EndSection();
+                }
             }
-            if (!optimizer.WritePropertiesAsStaticValues && Foldout("Unlocked Materials", ref optimizer.DebugShowUnlockedMaterials))
+            else if (Foldout("Unlocked Materials", ref optimizer.DebugShowUnlockedMaterials))
             {
                 Profiler.StartSection("Unlocked Materials");
                 var list = optimizer.GetUsedComponentsInChildren<Renderer>()
@@ -553,9 +591,8 @@ public class d4rkAvatarOptimizerEditor : Editor
                 DrawDebugList(UnmovingBones);
                 Profiler.EndSection();
             }
-            EditorGUI.indentLevel--;
         }
-        if (optimizer.ProfileTimeUsed)
+        if (AvatarOptimizerSettings.ProfileTimeUsedInUI)
         {
             EditorGUILayout.Separator();
             var timeUsed = Profiler.FormatTimeUsed().Take(6).ToArray();
@@ -701,7 +738,16 @@ public class d4rkAvatarOptimizerEditor : Editor
 
             var correctlyParsedMaterials = allMaterials
                 .Select(m => ShaderAnalyzer.Parse(m?.shader))
-                .Where(p => (p?.parsedCorrectly ?? false)).ToArray();
+                .Where(p => p?.parsedCorrectly ?? false).ToArray();
+
+            if (allMaterials.Any(m => !IsLockedIn(m) && HasPropertyMarkedAsRenameAnimated(m)))
+            {
+                EditorGUILayout.HelpBox(
+                    "Some materials have properties marked as Rename Animated without being locked in.\n" +
+                    "Write Properties as Static Values does not support this option.\n" +
+                    "If you rely on Rename Animated, lock in these materials with their native method.\n" +
+                    "Check the Debug Info foldout for a list of these materials.", MessageType.Warning);
+            }
 
             var mergeInfoList = new List<string>();
 
@@ -728,12 +774,11 @@ public class d4rkAvatarOptimizerEditor : Editor
                     "Check the Debug Info foldout for more info.", MessageType.Info);
             }
 
-            if (optimizer.MergeDifferentPropertyMaterials && allMaterials.Any(m => IsLockedIn(m)))
+            if (optimizer.MergeDifferentPropertyMaterials && allMaterials.Any(m => IsLockedIn(m) && !HasPropertyMarkedAsRenameAnimated(m)))
             {
                 EditorGUILayout.HelpBox(
                     "Some materials are locked in.\n" +
                     "Write Properties as Static Values will do effectively the same as locking in while also having more potential to reduce material count.\n" +
-                    "If you use \"Rename Animated\" on some locked in shaders keep them locked as the animations will break otherwise.\n" + 
                     "Check the Debug Info foldout for a full list.", MessageType.Info);
             }
 
@@ -783,8 +828,8 @@ public class d4rkAvatarOptimizerEditor : Editor
             .Where(r => r.GetSharedMesh() != null)
             .Any(r => r.sharedMaterials.Length > r.GetSharedMesh().subMeshCount);
 
-        var furyType = Type.GetType("VF.Model.VRCFury, VRCFury");
-        if (furyType != null && avDescriptor.GetComponentsInChildren(furyType, true).Any())
+        var tools = optimizer.GetNonDestructiveToolsUsedOnAvatar();
+        if (tools.Contains("VRCFury"))
         {
             EditorGUILayout.HelpBox(
                 "VRCFury is used on the avatar. This means the perf rank change and merge result previews can be inaccurate as the optimizer does not take VRCFury into account for those.\n" +
@@ -793,8 +838,7 @@ public class d4rkAvatarOptimizerEditor : Editor
             return false;
         }
 
-        #if MODULAR_AVATAR_EXISTS
-        if (avDescriptor.GetComponentsInChildren<nadena.dev.modular_avatar.core.AvatarTagComponent>(true).Any())
+        if (tools.Contains("Modular Avatar"))
         {
             EditorGUILayout.HelpBox(
                 "Modular Avatar is used on the avatar. This means the perf rank change and merge result previews " + 
@@ -803,11 +847,32 @@ public class d4rkAvatarOptimizerEditor : Editor
                 $"For uploading use the {d4rkAvatarOptimizer.GetDisplayName(nameof(d4rkAvatarOptimizer.ApplyOnUpload))} feature as that ensures Modular Avatar and the optimizer get used in the correct order.", MessageType.Warning);
             return false;
         }
-        #endif
 
         return true;
     }
     
+    private void DrawWhyNoMaterialMergeButton()
+    {
+        if (!optimizer.MergeDifferentPropertyMaterials)
+            return;
+        using var _ = new EditorGUILayout.HorizontalScope();
+        GUILayout.Space(15 * EditorGUI.indentLevel);
+        if (GUILayout.Button(new GUIContent("Open Material Merge Analyzer", "Open the \"Why No Material Merge\" window to analyze why some materials can't be merged.")))
+        {
+            EditorWindow.GetWindow<WhyNoMaterialMerge>().Show();
+        }
+    }
+
+    private string GetNonDestructiveToolingWarning(string sectionName)
+    {
+        var tools = optimizer.GetNonDestructiveToolsUsedOnAvatar();
+        if (tools.Count == 0)
+            return null;
+        return $"The following non-destructive tool{(tools.Count == 1 ? " is" : "s are")} found on the avatar:\n" +
+               string.Join(", ", tools) +
+               $"\nThis means the {sectionName} can be wrong as {(tools.Count == 1 ? "this tool" : "these tools")} can change the avatar at build time which the optimizer can't see before it happens.";
+    }
+
     private d4rkAvatarOptimizer lastSelected = null;
     private List<List<List<MaterialSlot>>> mergedMaterialPreviewCache = null;
     private Transform[] unmovingBonesCache = null;
@@ -819,10 +884,11 @@ public class d4rkAvatarOptimizerEditor : Editor
     private HashSet<string> keptBlendShapePathsCache = null;
     private List<List<(string blendshape, float value)>> mergeableBlendShapesCache = null;
     private Dictionary<Mesh, (int count, float maxValue, float medianValue)[]> meshBoneWeightStatsCache = null;
+    private Dictionary<Material, bool> hasPropertiesMarkedAsRenameAnimatedCache = null;
 
-    private void ClearUICaches()
+    private void ClearUICaches(bool force = false)
     {
-        if (longestTimeUsed > AvatarOptimizerSettings.AutoRefreshPreviewTimeout)
+        if (!force && longestTimeUsed > AvatarOptimizerSettings.AutoRefreshPreviewTimeout)
             return;
         mergedMaterialPreviewCache = null;
         unmovingBonesCache = null;
@@ -833,6 +899,7 @@ public class d4rkAvatarOptimizerEditor : Editor
         animatedMaterialPropertyPathsCache = null;
         keptBlendShapePathsCache = null;
         mergeableBlendShapesCache = null;
+        hasPropertiesMarkedAsRenameAnimatedCache = null;
         optimizer.ClearCaches();
     }
 
@@ -1117,6 +1184,83 @@ public class d4rkAvatarOptimizerEditor : Editor
         return false;
     }
 
+    public bool HasPropertyMarkedAsRenameAnimated(Material material)
+    {
+        if (material == null)
+            return false;
+        hasPropertiesMarkedAsRenameAnimatedCache ??= new();
+        if (!CanLockIn(material))
+            return false;
+        if (hasPropertiesMarkedAsRenameAnimatedCache.TryGetValue(material, out var cached))
+            return cached;
+
+        string CleanStringForPropertyNames(string s)
+        {
+            s = s.Trim().Replace(" ", "");
+            var utf8Source = System.Text.Encoding.UTF8.GetBytes(s);
+            string cleaned = "";
+            for (var i = 0; i < utf8Source.Length; i++)
+            {
+                if ((utf8Source[i] >= 'a' && utf8Source[i] <= 'z') ||
+                    (utf8Source[i] >= 'A' && utf8Source[i] <= 'Z') ||
+                    (utf8Source[i] >= '0' && utf8Source[i] <= '9') || utf8Source[i] == '_')
+                {
+                    cleaned += (char)utf8Source[i];
+                }
+                else
+                {
+                    cleaned += utf8Source[i].ToString("X2");
+                }
+            }
+            return cleaned;
+        }
+        var raSuffix = CleanStringForPropertyNames(material.GetTag("thry_rename_suffix", false, material.name));
+
+        bool EntryHasRenameAnimatedTag(SerializedProperty entry)
+        {
+            if (entry == null)
+                return false;
+            var keyProp = entry.FindPropertyRelative("first");
+            var valueProp = entry.FindPropertyRelative("second");
+            if (keyProp == null || valueProp == null
+                || keyProp.propertyType != SerializedPropertyType.String
+                || valueProp.propertyType != SerializedPropertyType.String)
+            {
+                return false;
+            }
+            var tag = keyProp.stringValue;
+            if (string.IsNullOrEmpty(tag))
+                return false;
+            if (!tag.EndsWith("Animated", System.StringComparison.Ordinal))
+                return false;
+            if (valueProp.stringValue != "2")
+                return false;
+            var propName = tag[..^"Animated".Length];
+            return material.HasProperty(propName) || material.HasProperty($"{propName}_{raSuffix}");
+        }
+
+        bool result = false;
+        using (var serializedMaterial = new SerializedObject(material))
+        {
+            var tagMap = serializedMaterial.FindProperty("stringTagMap");
+
+            if (tagMap != null && tagMap.isArray)
+            {
+                for (int i = 0; i < tagMap.arraySize; i++)
+                {
+                    if (EntryHasRenameAnimatedTag(tagMap.GetArrayElementAtIndex(i)))
+                    {
+                        result = true;
+                        break;
+                    }
+                }
+            }
+        }
+
+        hasPropertiesMarkedAsRenameAnimatedCache[material] = result;
+        return result;
+    }
+
     private static Dictionary<string, List<string>> tooltipCache = null;
     private Dictionary<string, List<string>> TooltipCache
     {
@@ -1127,7 +1271,7 @@ public class d4rkAvatarOptimizerEditor : Editor
                 tooltipCache = new Dictionary<string, List<string>>();
                 var path = AssetDatabase.GetAssetPath(MonoScript.FromScriptableObject(this));
                 path = path.Substring(0, path.LastIndexOf('/'));
-                using (var reader = new System.IO.StreamReader(path + "/../README.md"))
+                using (var reader = new System.IO.StreamReader(path + "/../../README.md"))
                 {
                     string line;
                     string currentTooltip = "DUMMY_SECTION";
@@ -1197,16 +1341,38 @@ public class d4rkAvatarOptimizerEditor : Editor
         return output;
     }
 
-    private bool Foldout(string label, ref bool value)
+    private void DrawWarningIconWithTooltip(string tooltip, Rect rect)
+    {
+        GUI.Label(rect, new GUIContent("", tooltip));
+        GUI.DrawTexture(rect, EditorGUIUtility.IconContent("console.warnicon.sml").image);
+    }
+
+    private bool Foldout(string label, ref bool value, bool showNonDestructiveToolingWarning = false)
     {
         var content = GetLabelWithTooltip(label);
         bool output = EditorGUILayout.Foldout(value, content, true);
+        var rect = GUILayoutUtility.GetLastRect();
+        if (Event.current.type == EventType.MouseDown && Event.current.button == 1 && rect.Contains(Event.current.mousePosition))
+        {
+            ClearUICaches(force: true);
+            Event.current.Use();
+        }
+        rect.x += rect.width;
+        rect.width = 20;
         if (!string.IsNullOrEmpty(content.tooltip))
         {
-            var rect = GUILayoutUtility.GetLastRect();
-            rect.x += rect.width - 20;
-            rect.width = 20;
+            rect.x -= 20;
+            GUI.Label(rect, new GUIContent("", content.tooltip));
             GUI.DrawTexture(rect, EditorGUIUtility.IconContent("_Help").image);
+        }
+        if (showNonDestructiveToolingWarning)
+        {
+            var warning = GetNonDestructiveToolingWarning(label);
+            if (!string.IsNullOrEmpty(warning))
+            {
+                rect.x -= 20;
+                DrawWarningIconWithTooltip(warning, rect);
+            }
         }
         if (value != output)
         {
@@ -1337,6 +1503,9 @@ public class d4rkAvatarOptimizerEditor : Editor
         }
     }
     
+    static Texture _kofiIcon = null;
+    static Texture KoFiIcon { get => _kofiIcon == null ? _kofiIcon = Resources.Load<Texture>("d4rkAO_ko-fi_64") : _kofiIcon; }
+    
     enum PerformanceCategory
     {
         SkinnedMeshCount,
@@ -1363,19 +1532,36 @@ public class d4rkAvatarOptimizerEditor : Editor
         { PerformanceCategory.BlendShapeCount, new int[] {24, 32, 48, 64, int.MaxValue} },
     };
 
-    private void PerfRankChangeLabel(string label, int oldValue, int newValue, PerformanceCategory category)
+
+    private void PerfRankChangeLabel(List<(string label, int oldValue, int newValue, PerformanceCategory category)> changes)
     {
-
-        var perfLevels = d4rkAvatarOptimizer.HasCustomShaderSupport ? _perfLevelsWindows : _perfLevelsAndroid;
-
-
-        using (new EditorGUILayout.HorizontalScope())
+        float oldValueWidth = changes.Max(c => c.oldValue.ToString().Length) * 7 + 7;
+        float newValueWidth = changes.Max(c => c.newValue.ToString().Length) * 7 + 7;
+        for (int i = 0; i < changes.Count; i++)
         {
-            EditorGUILayout.LabelField($"{oldValue}", GUILayout.Width(25));
-            EditorGUILayout.LabelField($"->", GUILayout.Width(20));
-            EditorGUILayout.LabelField($"{newValue}", GUILayout.Width(25));
-            EditorGUILayout.LabelField(label);
+            var (label, oldValue, newValue, category) = changes[i];
+
+            using (new EditorGUILayout.HorizontalScope())
+            {
+                EditorGUILayout.LabelField($"{oldValue}", GUILayout.Width(oldValueWidth));
+                EditorGUILayout.LabelField($"->", GUILayout.Width(20));
+                EditorGUILayout.LabelField($"{newValue}", GUILayout.Width(newValueWidth));
+                EditorGUILayout.LabelField(label);
+            }
+
+            if (i == 0)
+            {
+                var warning = GetNonDestructiveToolingWarning("Performance Rank Change Preview");
+                if (!string.IsNullOrEmpty(warning))
+                {
+                    var rect = GUILayoutUtility.GetLastRect();
+                    rect.x += rect.width - 20;
+                    rect.width = 20;
+                    DrawWarningIconWithTooltip(warning, rect);
+                }
+            }
         }
     }
 }
+
 #endif
