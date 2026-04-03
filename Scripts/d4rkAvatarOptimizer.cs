@@ -5,12 +5,12 @@ using System.Text.RegularExpressions;
 using CVR.CCKEditor.ContentBuilder;
 using Array = System.Array;
 using System.IO;
-using VRC.SDK3.Avatars.Components;
 
 #if UNITY_EDITOR
 using System.Threading.Tasks;
 using System.Reflection;
 using ABI.CCK.Components;
+using ABI.CCK.Scripts;
 using UnityEngine.Rendering;
 using UnityEditor;
 using UnityEditor.Animations;
@@ -679,11 +679,9 @@ public class d4rkAvatarOptimizer : MonoBehaviour, ICCKEditorOnly
         log = new (Path.Combine(trashBinPath, "_d4rkAvatarOptimizer.log"));
         LogToFile($"d4rk Avatar Optimizer v{packageInfo?.version ?? "4.2.0-CVR"}");
         LogToFile($"Unity Version: {Application.unityVersion}");
-        var vrcPackageInfo = PackageInfo.FindForAssembly(typeof(VRCAvatarDescriptor).Assembly);
-        if (vrcPackageInfo != null)
-        {
-            LogToFile($"VRChat Avatar SDK: {vrcPackageInfo.version}");
-        }
+
+        LogToFile($"ChilloutVR Avatar CCK: {CVRCommon.CCK_VERSION_FULL}");
+        
         LogToFile($"Application.isPlaying: {Application.isPlaying}");
         LogToFile($"Build Target: {EditorUserBuildSettings.activeBuildTarget}");
         LogToFile($"SystemInfo.graphicsDeviceType: {SystemInfo.graphicsDeviceType}");
@@ -3182,8 +3180,9 @@ LogToFile($"- clip '{clip.name}' has no used keyframes but unused keyframes up t
                     usedBlendShapes.Add(path + blendShapeName);
                 }
             }
-
-            if (TryGetComponent<CVRFaceTracking>(out var faceTracking))
+            
+            var faceTracking = GetComponentInChildren<CVRFaceTracking>(true);
+            if (faceTracking)
             {
                 var meshRenderer = faceTracking.FaceMesh;
                 string path = GetPathToRoot(meshRenderer) + "/blendShape.";

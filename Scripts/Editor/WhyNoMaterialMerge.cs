@@ -1,10 +1,10 @@
 ﻿#if UNITY_EDITOR
 using UnityEngine;
 using UnityEditor;
-using VRC.SDK3.Avatars.Components;
 using MaterialSlot = d4rkAvatarOptimizer.MaterialSlot;
 using System.Collections.Generic;
 using System.Linq;
+using ABI.CCK.Components;
 
 namespace d4rkpl4y3r.d4rkavataroptimizer
 {
@@ -12,7 +12,7 @@ namespace d4rkpl4y3r.d4rkavataroptimizer
     {
         private Vector2 scrollPos;
         private d4rkAvatarOptimizer optimizer;
-        private VRCAvatarDescriptor avatar;
+        private CVRAvatar avatar;
         private bool lockAvatarSelection = false;
         private MaterialSlot slotA;
         private MaterialSlot slotB;
@@ -102,7 +102,7 @@ namespace d4rkpl4y3r.d4rkavataroptimizer
                     lockAvatarSelection = GUILayout.Toggle(lockAvatarSelection, lockLabel, GUI.skin.button, GUILayout.ExpandWidth(false));
                     var prevIndent = EditorGUI.indentLevel;
                     EditorGUI.indentLevel = 0;
-                    avatar = EditorGUILayout.ObjectField(avatar, typeof(VRCAvatarDescriptor), true) as VRCAvatarDescriptor;
+                    avatar = EditorGUILayout.ObjectField(avatar, typeof(CVRAvatar), true) as CVRAvatar;
                     GUI.Label(GUILayoutUtility.GetLastRect(), descLabel);
                     optimizer = EditorGUILayout.ObjectField(optimizer, typeof(d4rkAvatarOptimizer), true) as d4rkAvatarOptimizer;
                     GUI.Label(GUILayoutUtility.GetLastRect(), optLabel);
@@ -114,7 +114,7 @@ namespace d4rkpl4y3r.d4rkavataroptimizer
                     var currentTransform = Selection.activeGameObject.transform;
                     while (currentTransform != null)
                     {
-                        if (currentTransform.TryGetComponent(out VRCAvatarDescriptor descriptor))
+                            if (currentTransform.TryGetComponent(out CVRAvatar descriptor))
                         {
                             if (descriptor != avatar)
                                 AvatarSelectionChanged();
