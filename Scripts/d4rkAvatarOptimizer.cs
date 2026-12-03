@@ -3190,6 +3190,15 @@ LogToFile($"- clip '{clip.name}' has no used keyframes but unused keyframes up t
                 {
                     usedBlendShapes.Add(path + blendShapeName);
                 }
+                
+                if (CCKVersionHasFaceTrackingV1())
+                    if (faceTracking.version > 0)
+                        foreach (var expression in faceTracking.ExpressionEntries)
+                        {
+                            string shape = path + expression.blendshapeName;
+                            if (!usedBlendShapes.Contains(shape))
+                                usedBlendShapes.Add(shape);
+                        }
             }
 
             foreach (var clip in GetAllUsedAnimationClips())
@@ -3255,6 +3264,19 @@ LogToFile($"- clip '{clip.name}' has no used keyframes but unused keyframes up t
     public HashSet<string> GetUsedBlendShapePaths()
     {
         return new HashSet<string>(usedBlendShapes);
+    }
+
+    private bool CCKVersionHasFaceTrackingV1()
+    {
+        int[] cckVer = CVRCommon.BaseVersion.Split('.').Select(int.Parse).ToArray();
+        var majorIsAtLeast4 = cckVer[0] >= 4;
+        var minorIsGreaterThan0 = cckVer[1] > 0;
+        var patchIsAtLeast3 = cckVer[2] >= 3;
+        // if the major version is greater than 4
+        // and the minor version is greater than 0 (which means we don't need to worry about the patch number)
+        // or the patch number is at least 3 (the patch version the updated face tracking component was added in)
+        return (majorIsAtLeast4 && (minorIsGreaterThan0 || patchIsAtLeast3));
+        
     }
 
     public List<List<(string blendshape, float value)>> FindMergeableBlendShapes(IEnumerable<Renderer> mergedMeshBlob)
@@ -3330,6 +3352,12 @@ LogToFile($"- clip '{clip.name}' has no used keyframes but unused keyframes up t
             {
                 validPaths.Remove(path + blendShapeName);
             }
+            if (CCKVersionHasFaceTrackingV1())
+                if (faceTracking.version > 0)
+                    foreach (var expression in faceTracking.ExpressionEntries)
+                    {
+                        validPaths.Remove(path + expression.blendshapeName);
+                    }
         }
 
         if (avDescriptor.eyeMovementInfo.type == ABI.CCK.Components.CVRAvatar.CVRAvatarEyeLookMode.Blendshape)
